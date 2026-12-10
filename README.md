@@ -1,0 +1,85 @@
+# AAAA – Adrian's Awesome Astro Apps (Version 0.2.0)
+
+Python-Skripte für Siril ≥ 1.4 (sirilpy). Jedes Tool heißt nach der Regel „vier gleiche Buchstaben“ (siehe `.claude/rules/tool-naming.md`).
+
+| Tool | Starter | Bedeutung |
+|---|---|---|
+| **PPPP** (früher WFPPPP, davor PanelStack) | `PPPP_Pano_Panel_Pre_Processor.py` | **P**ano **P**anel **P**re-**P**rocessor: Multi-Panel-Stacking |
+| **SSSS** (früher Meteore) | `SSSS_Shooting_Star_Streak_Scanner.py` | **S**hooting **S**tar **S**treak **S**canner: Meteor-Erkennung |
+| **TTTT** (früher StarBeautifier) | `TTTT_Tweak_The_Tiny_Twinklers.py` | **T**weak **T**he **T**iny **T**winklers: Sterne zähmen, Glow |
+| **DDDD** (früher LensProfiles, Oberfläche „Objektivprofile“) | `DDDD_Distortion_Dossier_Data_Depot.py` | **D**istortion **D**ossier & **D**ata **D**epot: Verzeichnungsprofile messen |
+
+## Ordnerstruktur
+```
+AAAA/
+  PPPP_Pano_Panel_Pre_Processor.py  SSSS_Shooting_Star_Streak_Scanner.py
+  TTTT_Tweak_The_Tiny_Twinklers.py  DDDD_Distortion_Dossier_Data_Depot.py   <- nur Starter (Dateiname = Menütext in Siril)
+  aaaa_common/        gemeinsamer Code (i18n, ui_common, siril_adapter, siril_cmds, project, profiles, lensmodel, exif, imgops, stars, profile_check)
+  pppp/          app_pppp, app_background, app_import, autoimport, calib_match, pano, wcs2pto
+  ssss/          meteors (Kern), app_ssss
+  dddd/  app_profiles, profile_fit
+  tttt/          star_beautifier
+  tests/  specs/  openspec/  scripts/ (eigenständige Siril-Skripte .ssf)  archive/ (wcs2pto-Original, bis MMMM steht)
+```
+Tool-Ordner importieren nur aus `aaaa_common/` und sich selbst; einzige Ausnahme: PPPP öffnet die Fenster von SSSS und DDDD.
+
+## Installation
+1. Inhalt der ZIP in einen Ordner im Siril-Skriptverzeichnis kopieren, z. B. `Siril_Scripts/AAAA/`:
+   die Starter `PPPP_Pano_Panel_Pre_Processor.py`, `SSSS_Shooting_Star_Streak_Scanner.py`, `TTTT_Tweak_The_Tiny_Twinklers.py`, `DDDD_Distortion_Dossier_Data_Depot.py` und die Ordner `aaaa_common/`, `pppp/`, `ssss/`, `dddd/`, `tttt/`.
+   Alte Dateien im Siril-Skriptordner löschen, sonst erscheinen Einträge doppelt: `PanelStack.py`, Ordner `panelstack/`, `WFPPPP.py`, `Meteore.py`, `Objektivprofile.py`, `StarBeautifier.py`, `wcs2pto.py`, Ordner `wfpppp/`, `tests/` und die alten `OSC_*.ssf` (liegen jetzt in `scripts/`).
+2. In Siril: Skripte → Python-Skripte neu laden (`reloadscripts`).
+3. Skripte → Python-Skripte → **PPPP**, **SSSS**, **TTTT** oder **DDDD**.
+
+Ohne Siril startet die Oberfläche im Trockenlauf: `python PPPP_Pano_Panel_Pre_Processor.py`. Die Siril-Befehle werden dann nur protokolliert.
+Einstellungen aus `siril-wfpppp` bzw. `siril-panelstack` werden beim ersten Start nach `siril-pppp` übernommen; TTTT übernimmt seine Presets aus `siril-starbeautifier`.
+
+## Ablauf je Panel (feste Reihenfolge, stabile Schritt-IDs)
+| Nr. | ID | Inhalt |
+|-----|----|--------|
+| 100 | convert | Rohbilder aller Ordner konvertieren |
+| 200 | calibrate | Master, Kalibrierung, Cosmetic Correction, Debayer (bei Drizzle CFA), Ordner zusammenführen |
+| 300 | register | Referenzbild (Mitte/bestes/manuell), Registrierung mit Objektivprofil (`-disto`), optional Drizzle |
+| 400 | stack | Rejection-Stack mit Gewichtung, Autocrop |
+| 500 | solve | Stack blind lösen (Astrometry.net, Maßstab aus Profil) |
+| 550 | background | milde Hintergrundentfernung, Stützpunkte nur im Himmel (Himmelsmaske) |
+| 600 | color | SPCC (Himmel) bzw. Farbfaktoren übernehmen (Vordergrund) |
+| 700 | export | Kanal (RGB, Hα, OIII), FIT/TIFF linear, TIFF gestretcht |
+| 800 | stars | StarNet: sternlose Ebene + Sternebene |
+| 900 | (Projekt) | Hugin-`.pto` mit Startpositionen und Kontrollpunkten |
+
+- In der Panel-Liste hat jeder Schritt eine Statusspalte. Mit Rechtsklick darauf: „Nur …“, „Ab … neu“, „Bis …“.
+  Unten wählst du „Schritte von … bis …“.
+- Ein Schritt verwirft immer alle späteren Ergebnisse des Panels. Fehlende Vorstufen werden mitgerechnet, zum
+  Beispiel wenn sie automatisch gelöscht wurden. Vorher zeigt das Tool an, was passiert.
+- `project.json` enthält `schema_version`, `created_with` und je Schritt den Ordnernamen. Ältere Projekte werden
+  beim Öffnen nach Rückfrage migriert. Vorher wird eine Sicherung angelegt, nichts wird neu gerechnet.
+
+## Weitere Funktionen
+- **Automatischer Import:** Nacht-Ordner lesen, Gruppen nach EXIF und Zeitlücken bilden, je Gruppe schnell
+  lösen und benennen (zum Beispiel „Orion-Nebel“), danach Panels und Kalibriersätze anlegen.
+- **Hintergrund einstellen:** Vorschau an einem Panel, mit ◀ ▶ durch die Panels klicken, Himmelsmaske bearbeiten,
+  Parametersätze auf markierte oder alle Panels übernehmen. Die finale Entfernung läuft am fertigen Panorama.
+- **SPCC:** Bei der Kamera den „SPCC-Sensor“ und „SPCC-Sperrfilter“ eintragen, beim Filter den „SPCC-Filter“,
+  jeweils genau wie in Sirils Listen (`spcc_list oscsensor`, `spcc_list osclpf`, `spcc_list oscfilter`).
+  Schmalbandfilter sind dort als „Schmalband“ markiert und haben eine zugeordnete Farbe.
+- **SSSS (eigenes Tool):** liest ein PPPP-Panel oder einen Ordner mit registrierten FITS. Es findet Spuren,
+  ordnet sie als Meteor, Satellit oder Flugzeug ein und prüft den Radianten (z. B. Geminiden). Aus allen
+  ausgewählten Meteoren eines Panels entsteht ein Meteor-Master in registrierter Form, zusätzlich zugeschnitten
+  auf die Geometrie des Stacks.
+
+## Noch ungeprüft mit echten Daten (bitte beim ersten Lauf beobachten)
+- `register -disto=file` mit der selbst erzeugten `.wcs`, „bestes Bild“ (`-2pass` + `seqapplyreg`) mit `-disto`
+  sowie Drizzle zusammen mit `-disto`.
+- Stützpunkte der Hintergrundentfernung über `set_bgsamples` (Ausrichtung der y-Achse:
+  `imgops.SAMPLES_FLIP_Y`).
+- SPCC-Namen für die astromodifizierte Z5 und den CLS-CCD in Sirils Datenbank.
+- StarNet-Ausgabedateien (`starmask_*`).
+- Die Startpositionen der `.pto` sind mit Hugins `pano_trafo` an künstlichen Lösungen geprüft
+  (Abweichung < 1 px). Den Horizont richtest du in Hugin aus, denn ohne Standort ist das Bezugssystem äquatorial.
+
+## Entwicklung
+Kern ohne Siril testbar: `python -m pytest tests` (24 Tests; `tests/test_layout.py` prüft die Ordnerregeln).
+Module: `project` (Modell, Schritte, Migration), `siril_cmds` (Befehle), `siril_adapter` (Ablauf), `imgops`
+(Autocrop, Farbfaktoren, Himmelsmaske, Kanäle), `pano` + `wcs2pto` (Hugin), `autoimport`, `meteors`,
+`lensmodel`/`profile_fit`/`profiles` (Objektivprofile). Oberfläche: `app_pppp`, `app_background`, `app_import`,
+`app_ssss`, `app_profiles`, `ui_common`, `i18n`. Ordner siehe oben.

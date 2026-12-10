@@ -1,0 +1,29 @@
+schema: spec-driven
+
+# Project context (optional)
+# This is shown to AI when creating artifacts.
+# Add your tech stack, conventions, style guides, domain knowledge, etc.
+# Example:
+#   context: |
+#     Tech stack: TypeScript, React, Node.js
+#     We use conventional commits
+#     Domain: e-commerce platform
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+context: |
+  AAAA - Adrian's Awesome Astro Apps: Python tools for Siril >= 1.4 with tkinter UI (German/English).
+  Tools: WFPPPP (wide-field pano panel pre-processor), LensProfiles, Meteors. Package `wfpppp/`.
+  Source of truth for requirements: specs/WFPPPP-Anforderungen.md (German). Chat history: specs/Chat-Export-WFPPPP.md.
+  Conventions: code, file/folder names, comments, docstrings in English; UI texts German with English translation (i18n.py).
+  Step order is fixed (steps can only be skipped or repeated). Step folders use 100-spaced numbers with stable IDs.
+  Stage 1/1b implemented in 0.2.0 but untested with real data. Stage 2 is planned.
+  Spec artifacts are written in English (SHALL/MUST); domain terms and UI labels stay as in the source document.

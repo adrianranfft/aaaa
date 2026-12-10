@@ -1,0 +1,44 @@
+############################################################
+# OSC_Lights_Disto_Solve.ssf   (Siril >= 1.4)
+#
+# Lights-only-Vorverarbeitung mit automatischer
+# Verzeichnungskorrektur und Plate Solving - ohne Eingriff.
+#
+# Arbeitsverzeichnis = Ordner mit den RAW-Lights (z. B. ...\736LIGHT)
+# Im Ordner sollten NUR die RAW-Lights liegen (convert nimmt alle Bilder,
+# also vorher alte result*.fit / JPGs verschieben).
+#
+# Ablauf:
+#  1. RAWs konvertieren und debayern            -> process\pp_light_*
+#  2. Erstes Bild blind lösen (lokales astrometry.net, Position + Skala)
+#     und die Verzeichnung (SIP, kubisch) speichern -> lens_disto.wcs
+#  3. Registrierung mit Verzeichnungskorrektur  -> process\rd_pp_light_*
+#  4. Stacken                                    -> result_disto.fit
+#  5. Stack blind lösen und speichern (WCS im Header, z. B. für StarBeautifier)
+#
+# Darks/Flats: bei Bedarf in der calibrate-Zeile ergänzen, z. B.
+#   calibrate light -dark=../masters/dark_stacked -flat=../masters/pp_flat_stacked -cc=dark -cfa -equalize_cfa -debayer
+############################################################
+requires 1.4.0
+
+# 1. Konvertieren + Debayern
+convert light -out=./process
+cd process
+calibrate light -debayer
+
+# 2. Erstes Bild blind lösen, Verzeichnung sichern
+load pp_light_00001
+platesolve -localasnet -blindpos -blindres -order=3 -disto=../lens_disto.wcs
+
+# 3. Registrieren mit Verzeichnungskorrektur aus dem geladenen (gelösten) Bild
+register pp_light -disto=image -prefix=rd_
+
+# 4. Stacken (Winsorized/Sigma 3/3, additiv+skalierend, Ausgabe normalisiert)
+stack rd_pp_light rej 3 3 -norm=addscale -output_norm -out=../result_disto
+
+# 5. Stack lösen und mit WCS speichern
+cd ..
+load result_disto
+platesolve -localasnet -blindpos -blindres -order=3
+save result_disto
+close

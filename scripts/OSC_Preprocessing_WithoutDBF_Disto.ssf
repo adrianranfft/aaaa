@@ -1,0 +1,58 @@
+############################################
+#
+# OSC_Preprocessing_WithoutDBF_Disto.ssf
+# Siril >= 1.4
+#
+# Wie OSC_Preprocessing_WithoutDBF, aber mit
+# Verzeichnungskorrektur bei der Registrierung:
+#   1. Lights konvertieren und debayern
+#   2. Referenzbild (1. Bild) blind mit lokalem
+#      Astrometry.net loesen, SIP-Verzeichnung
+#      als distortion.wcs speichern
+#   3. Registrieren mit -disto=file distortion.wcs
+#   4. Stacken, Stack loesen, speichern
+#
+# Voraussetzungen:
+#   - Arbeitsverzeichnis mit Unterordner "lights"
+#   - lokales Astrometry.net in Siril eingerichtet
+#     (Einstellungen -> Astrometrie)
+#
+# Ergebnis: result_<Belichtungszeit>s.fit im
+# Arbeitsverzeichnis, mit WCS (plate-gesolvt)
+#
+############################################
+
+requires 1.4.0
+
+# Lights in FITS-Sequenz konvertieren
+cd lights
+convert light -out=../process
+cd ../process
+
+# Debayern (keine Darks/Flats/Biases)
+calibrate light -debayer
+
+# Referenzbild blind loesen und Verzeichnung speichern
+# -order=3: kubisches SIP (fuer 16 mm ggf. -order=4)
+# -nocrop: ganzes Bildfeld nutzen, damit die Raender
+#          in die Verzeichnungsloesung eingehen
+load pp_light_00001
+platesolve -localasnet -blindpos -blindres -order=3 -nocrop -disto=distortion.wcs
+close
+
+# Registrieren mit Verzeichnungskorrektur
+# Variante mit fester Objektiv-Datei statt Neuberechnung:
+#   register pp_light -disto=file ../Viltrox16mm.wcs
+register pp_light -disto=file distortion.wcs
+
+# Stacken
+stack r_pp_light rej 3 3 -norm=addscale -output_norm -rgb_equal -out=result
+
+# Stack ausrichten, loesen und speichern
+load result
+mirrorx -bottomup
+platesolve -localasnet -blindpos -blindres -order=3 -nocrop
+save ../result_$LIVETIME:%d$s
+
+cd ..
+close
