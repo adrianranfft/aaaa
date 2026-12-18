@@ -32,8 +32,15 @@ def requires(version="1.4.0"):
     return ["requires", version]
 
 
+def qopt(opt, path):
+    """Option with a path value: Siril takes quotes inside `-out="..."` literally, so the whole
+    token is quoted if needed (`"-out=C:/a b"`)."""
+    p = str(path).replace("\\", "/")
+    return f'"{opt}={p}"' if (" " in p or "'" in p) else f"{opt}={p}"
+
+
 def convert(basename, out_dir, start=None, debayer=False):
-    a = ["convert", basename, f"-out={q(out_dir)}"]
+    a = ["convert", basename, qopt("-out", out_dir)]
     if start:
         a.append(f"-start={int(start)}")
     if debayer:

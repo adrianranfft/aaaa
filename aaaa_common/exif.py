@@ -172,4 +172,17 @@ def camera_info(path):
             if sw:
                 out["pixel_um"], out["pixel_source"] = round(sw * 1000.0 / max(out["width"], out["height"]), 2), \
                     "Sensorbreite"
+            else:
+                px = pixel_from_35mm(_ratio(tags.get("EXIF FocalLength", 0)),
+                                     _ratio(tags.get("EXIF FocalLengthIn35mmFilm", 0)),
+                                     max(out["width"], out["height"]))
+                if px:
+                    out["pixel_um"], out["pixel_source"] = px, "Kleinbild-Äquivalent"
     return out
+
+
+def pixel_from_35mm(focal_mm, focal_35mm, long_side_px):
+    """Pixel size (µm) from the 35 mm equivalent focal length: crop = f35 / f, sensor = 36 mm / crop."""
+    if focal_mm <= 0 or focal_35mm <= 0 or long_side_px <= 0:
+        return 0.0
+    return round(36.0 / (focal_35mm / focal_mm) * 1000.0 / long_side_px, 2)

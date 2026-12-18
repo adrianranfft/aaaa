@@ -713,4 +713,45 @@ EN = {
     'Registrierte Bilder fehlen – erzeuge {s}': 'Registered frames missing – creating {s}',
     'Meteor-Master: {f}': 'Meteor master: {f}',
     '{s} {name} automatisch löschen – {txt}': 'Delete {s} {name} automatically – {txt}',
+    # ---------------------------------------------------------------- SSSS RAW batches + filters
+    'Ordner mit RAW-Dateien': 'Folder with RAW files',
+    'SSSS wandelt die RAW-Dateien in Batches mit Siril um, sucht Spuren gegen den Median des Batches und löscht '
+    'die Zwischendateien danach. Meteor-Aufnahmen landen in meteors/meteor_frames. Nur eine Kamera und '
+    'Bildgröße pro Lauf. Ein abgebrochener Lauf wird beim nächsten Start fortgesetzt.':
+        'SSSS converts the RAW files with Siril in batches, searches for trails against the batch median and '
+        'deletes the intermediate files afterwards. Frames with meteors are placed in meteors/meteor_frames. '
+        'One camera and image size per run. A cancelled run is resumed on the next start.',
+    'Batch': 'Batch',
+    'Bilder pro Batch. Mehr = weniger Überlappungsarbeit, aber mehr Speicher und Platz auf der Festplatte.':
+        'Frames per batch. More = less overlap work, but more memory and disk space.',
+    'Überlappung': 'Overlap',
+    'Nachbarbilder, die zusätzlich für das Vergleichsbild geladen werden.':
+        'Neighbouring frames loaded additionally for the reference image.',
+    'Breitenfaktor (× FWHM)': 'Width factor (× FWHM)',
+    'Maximale Spurbreite = 1 + Faktor × Stern-FWHM. Breitere Spuren (Wolken, Vordergrund, '
+    'Registrierungsränder) werden verworfen. Die FWHM wird aus den Bildern gemessen.':
+        'Maximum trail width = 1 + factor × star FWHM. Wider trails (clouds, foreground, registration '
+        'borders) are rejected. The FWHM is measured from the images.',
+    'Max. Breite (px, 0 = auto)': 'Max. width (px, 0 = auto)',
+    'Feste maximale Spurbreite in Pixeln statt des Werts aus der FWHM. 0 = automatisch.':
+        'Fixed maximum trail width in pixels instead of the value from the FWHM. 0 = automatic.',
+    'Mindestlänge (°, 0 = aus)': 'Min. length (°, 0 = off)',
+    'Mindestlänge am Himmel in Grad. Braucht den Abbildungsmaßstab (Pixelgröße und Brennweite aus '
+    'FITS-Header oder EXIF). 0 = die Mindestlänge in Pixeln gilt.':
+        'Minimum length on the sky in degrees. Needs the plate scale (pixel size and focal length from the '
+        'FITS header or EXIF). 0 = the minimum length in pixels applies.',
+    'Bitte einen Ordner mit RAW-Dateien wählen.': 'Please choose a folder with RAW files.',
+    'Für RAW-Dateien wird Siril benötigt (Umwandeln und Registrieren).':
+        'RAW files need Siril (conversion and registration).',
+    'Setze fort: {d} von {n} Batches fertig': 'Resuming: {d} of {n} batches finished',
+    'Im Ausgabeordner liegt ein Lauf mit anderen Dateien oder Einstellungen. Verwerfen und neu beginnen?':
+        'The output folder holds a run with other files or settings. Discard it and start over?',
+    'RAW-Batches …': 'RAW batches …',
+    'Registrieren': 'Register',
+    'Nur für nachgeführte Aufnahmen. Bei festem Stativ aus lassen: dann bleibt der Vordergrund still und die '
+    'wandernden Sterne verschwinden im Vergleichsbild. Mit Registrierung wird auf ein gemeinsames Referenzbild '
+    'ausgerichtet – über Stunden am festen Stativ scheitert das.':
+        'Only for tracked exposures. Leave off for a fixed tripod: the foreground then stays still and the moving '
+        'stars vanish in the reference image. With registration, all frames are aligned to one common reference '
+        'frame – over hours on a fixed tripod this fails.',
 }

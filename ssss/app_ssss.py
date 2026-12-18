@@ -19,6 +19,7 @@ from aaaa_common.i18n import _
 from aaaa_common.project import Project, step_title
 from aaaa_common.imgops import is_dummy, read_fits, load_mask, mask_pixels, write_fits
 
+FRAMES_DIR = "meteor_frames"       # frames with selected meteors (hard links or copies), below meteors/
 CLS_TXT = {"meteor": "Meteor", "satellit": "Satellit", "flugzeug": "Flugzeug", "unsicher": "unsicher"}
 PFIELDS = [("sigma", "Schwelle (σ)", float, "Mindesthelligkeit der Spur im Differenzbild in Vielfachen des "
                                              "Rauschens. Kleiner = auch schwache Meteore, mehr Fehltreffer."),
@@ -28,6 +29,14 @@ PFIELDS = [("sigma", "Schwelle (σ)", float, "Mindesthelligkeit der Spur im Diff
                                                             "(Reste der Registrierung)."),
            ("radiant_tol", "Radiant-Toleranz (°)", float, "Wie genau die verlängerte Spur auf den Radianten "
                                                           "zeigen muss.")]
+PFIELDS2 = [("width_factor", "Breitenfaktor (× FWHM)", float,
+             "Maximale Spurbreite = 1 + Faktor × Stern-FWHM. Breitere Spuren (Wolken, Vordergrund, "
+             "Registrierungsränder) werden verworfen. Die FWHM wird aus den Bildern gemessen."),
+            ("max_width", "Max. Breite (px, 0 = auto)", float,
+             "Feste maximale Spurbreite in Pixeln statt des Werts aus der FWHM. 0 = automatisch."),
+            ("min_length_deg", "Mindestlänge (°, 0 = aus)", float,
+             "Mindestlänge am Himmel in Grad. Braucht den Abbildungsmaßstab (Pixelgröße und Brennweite aus "
+             "FITS-Header oder EXIF). 0 = die Mindestlänge in Pixeln gilt.")]
 
 
 class MeteorWindow:
@@ -38,6 +47,7 @@ class MeteorWindow:
         top.geometry("1250x820")
         self.trails, self.files, self.ref, self.header, self.crop = [], [], None, None, None
         self.out_dir = None
+        self.batch = None           # BatchRun of the last RAW batch run (trails carry their crops)
         self._img = None
         self._build()
         self.worker = U.Worker(top, self.logp, siril)
@@ -64,12 +74,38 @@ class MeteorWindow:
         self.v_dir = tk.StringVar()
         ttk.Entry(src, textvariable=self.v_dir, width=50).grid(row=1, column=1, sticky="ew", padx=6)
         ttk.Button(src, text="Wählen …", command=lambda: self._pick_dir(self.v_dir)).grid(row=1, column=2, padx=4)
+        rb = ttk.Radiobutton(src, text="Ordner mit RAW-Dateien", value="raw", variable=self.v_src)
+        rb.grid(row=2, column=0, sticky="w")
+        U.tip(rb, "SSSS wandelt die RAW-Dateien in Batches mit Siril um, sucht Spuren gegen den Median des "
+                  "Batches und löscht die Zwischendateien danach. Meteor-Aufnahmen landen in "
+                  "meteors/meteor_frames. Nur eine Kamera und Bildgröße pro Lauf. Ein abgebrochener Lauf wird "
+                  "beim nächsten Start fortgesetzt.")
+        self.v_raw = tk.StringVar()
+        ttk.Entry(src, textvariable=self.v_raw, width=50).grid(row=2, column=1, sticky="ew", padx=6)
+        ttk.Button(src, text="Wählen …", command=lambda: self._pick_dir(self.v_raw, "raw")).grid(
+            row=2, column=2, padx=4)
+        bf = ttk.Frame(src)
+        bf.grid(row=2, column=3, sticky="w", padx=(6, 0))
+        U.help_label(bf, "Batch", "Bilder pro Batch. Mehr = weniger Überlappungsarbeit, aber mehr "
+                                  "Speicher und Platz auf der Festplatte.", row=0, column=0, sticky="w")
+        self.nf_batch = U.NumberField(bf, 40, int, lo=5, hi=500, width=5)
+        self.nf_batch.entry.grid(row=0, column=1, padx=(4, 8))
+        U.help_label(bf, "Überlappung", "Nachbarbilder, die zusätzlich für das Vergleichsbild geladen "
+                                        "werden.", row=0, column=2, sticky="w")
+        self.nf_overlap = U.NumberField(bf, 4, int, lo=0, hi=50, width=4)
+        self.nf_overlap.entry.grid(row=0, column=3, padx=4)
+        self.v_register = tk.BooleanVar(value=False)
+        cr = ttk.Checkbutton(bf, text="Registrieren", variable=self.v_register)
+        cr.grid(row=0, column=4, padx=(8, 0))
+        U.tip(cr, "Nur für nachgeführte Aufnahmen. Bei festem Stativ aus lassen: dann bleibt der Vordergrund "
+                  "still und die wandernden Sterne verschwinden im Vergleichsbild. Mit Registrierung wird auf "
+                  "ein gemeinsames Referenzbild ausgerichtet – über Stunden am festen Stativ scheitert das.")
         U.help_label(src, "Gelöstes Bild (optional)", "FITS mit Plate-Solve in derselben Geometrie wie die "
                                                        "registrierten Bilder – für die Radiant-Zuordnung.",
-                     row=2, column=0, sticky="w")
+                     row=3, column=0, sticky="w")
         self.v_wcs = tk.StringVar()
-        ttk.Entry(src, textvariable=self.v_wcs, width=50).grid(row=2, column=1, sticky="ew", padx=6)
-        ttk.Button(src, text="Wählen …", command=self._pick_wcs).grid(row=2, column=2, padx=4)
+        ttk.Entry(src, textvariable=self.v_wcs, width=50).grid(row=3, column=1, sticky="ew", padx=6)
+        ttk.Button(src, text="Wählen …", command=self._pick_wcs).grid(row=3, column=2, padx=4)
         src.columnconfigure(1, weight=1)
 
         par = ttk.LabelFrame(f, text="Erkennung", padding=6)
@@ -81,13 +117,20 @@ class MeteorWindow:
             nf = U.NumberField(par, getattr(p0, key), kind, width=6)
             nf.entry.grid(row=0, column=2 * k + 1, sticky="w")
             self.nf[key] = nf
-        U.help_label(par, "Strom", "Meteorstrom für die Radiant-Zuordnung.", row=1, column=0, sticky="w")
+        for k, (key, label, kind, hint) in enumerate(PFIELDS2):
+            U.help_label(par, label, hint, row=1, column=2 * k, sticky="w", padx=(0 if k == 0 else 10, 4), pady=4)
+            nf = U.NumberField(par, getattr(p0, key), kind, lo=0, width=6)
+            nf.entry.grid(row=1, column=2 * k + 1, sticky="w")
+            self.nf[key] = nf
+        U.help_label(par, "Strom", "Meteorstrom für die Radiant-Zuordnung.", row=2, column=0, sticky="w")
         self.v_shower = tk.StringVar(value=p0.shower)
         ttk.Combobox(par, textvariable=self.v_shower, state="readonly", width=16,
-                     values=list(M.SHOWERS)).grid(row=1, column=1, columnspan=2, sticky="w", pady=4)
+                     values=list(M.SHOWERS)).grid(row=2, column=1, columnspan=2, sticky="w", pady=4)
         ttk.Button(par, text="▶  Erkennen", style="Accent.TButton", command=self._detect).grid(
-            row=1, column=8, sticky="e")
-        ttk.Button(par, text="Meteor-Master erstellen", command=self._master).grid(row=1, column=9, sticky="e",
+            row=2, column=7, sticky="e")
+        ttk.Button(par, text="Abbrechen", command=lambda: self.worker.cancel.set()).grid(
+            row=2, column=8, sticky="e", padx=(6, 0))
+        ttk.Button(par, text="Meteor-Master erstellen", command=self._master).grid(row=2, column=9, sticky="e",
                                                                                    padx=6)
 
         body = ttk.PanedWindow(f, orient="horizontal")
@@ -124,11 +167,11 @@ class MeteorWindow:
         self.logp = U.LogPanel(f, height=6)
         self.logp.pack(fill="x")
 
-    def _pick_dir(self, var):
+    def _pick_dir(self, var, kind="folder"):
         d = filedialog.askdirectory(parent=self.top)
         if d:
             var.set(d)
-            self.v_src.set("folder")
+            self.v_src.set(kind)
 
     def _pick_wcs(self):
         p = filedialog.askopenfilename(parent=self.top, filetypes=[("FITS", "*.fit *.fits *.fts")])
@@ -228,17 +271,28 @@ class MeteorWindow:
         return files, ref, wcs, sky, hdr, crop, out_dir, name
 
     # ------------------------------------------------------------------ actions
-    def _detect(self):
+    def _seq_for(self, files):
+        """Siril .seq with registration data next to the registered frames (for the star FWHM)."""
+        d = os.path.dirname(files[0]) if files else ""
+        for s in sorted(glob.glob(os.path.join(d, "*.seq")), key=lambda x: os.path.basename(x).startswith("r_")):
+            if M.fwhm_from_seq(s) > 0:
+                return s
+        return None
+
+    def _detect(self, restart=False):
         if self.worker.busy():
             return
+        if self.v_src.get() == "raw":
+            return self._detect_raw(restart)
         p = self._params()
 
         def job(w):
             files, ref, wcs, sky, hdr, crop, out_dir, name = self._inputs(w)
             w.log(_("{n} Bilder, Vergleichsbild: {r}", n=len(files), r=_("Stack") if ref is not None else _("Median")))
-            trails, ref = M.detect(files, ref, p, sky, wcs, w.log, w.progress)
+            trails, ref = M.detect(files, ref, p, sky, wcs, w.log, w.progress, seq_path=self._seq_for(files))
             os.makedirs(out_dir, exist_ok=True)
             M.save_csv(os.path.join(out_dir, f"{name}_spuren.csv"), trails)
+            M.export_frames(trails, lambda f: files[f], os.path.join(out_dir, FRAMES_DIR), w.log)
             return files, ref, hdr, crop, out_dir, name, trails
 
         def done(ok, res):
@@ -246,12 +300,71 @@ class MeteorWindow:
                 if res is not None:
                     messagebox.showerror("SSSS", str(res), parent=self.top)
                 return
+            self.batch = None
             self.files, self.ref, self.header, self.crop, self.out_dir, self.name, self.trails = res
             n = {c: sum(t.cls == c for t in self.trails) for c in M.CLASSES}
             self.logp.write(_("Gefunden: {m} Meteore, {s} Satelliten, {f} Flugzeuge, {u} unsicher",
                               m=n["meteor"], s=n["satellit"], f=n["flugzeug"], u=n["unsicher"]))
             self._fill()
         self.worker.start(job, on_done=done, title="Suche Spuren …")
+
+    def _detect_raw(self, restart=False):
+        from ssss.raw_batch import BatchRun, StateMismatch
+        from aaaa_common.siril_adapter import SirilRunner
+        d = self.v_raw.get().strip()
+        if not d or not os.path.isdir(d):
+            messagebox.showerror("SSSS", _("Bitte einen Ordner mit RAW-Dateien wählen."), parent=self.top)
+            return
+        if self.siril is None:
+            messagebox.showerror("SSSS", _("Für RAW-Dateien wird Siril benötigt (Umwandeln und Registrieren)."),
+                                 parent=self.top)
+            return
+        p = self._params()
+        size, overlap, register = self.nf_batch.get(40), self.nf_overlap.get(4), self.v_register.get()
+        out_dir = os.path.join(d, "meteors")
+        name = os.path.basename(d.rstrip("/\\")) or "serie"
+
+        def job(w):
+            r = SirilRunner(self.siril, w.log, w.progress)
+            r.cancel = w.cancel
+            br = BatchRun(r, d, out_dir, p, size, overlap, log=w.log, progress=w.progress, register=register)
+            kind, n_done, n_all = br.status()
+            if kind == "mismatch" and not restart:
+                return "mismatch", br
+            if kind == "resume" and not restart:
+                w.log(_("Setze fort: {d} von {n} Batches fertig", d=n_done, n=n_all))
+            wcs = None
+            if self.v_wcs.get():
+                from astropy.io import fits
+                from astropy.wcs import WCS
+                wcs = WCS(fits.getheader(self.v_wcs.get()), naxis=2)
+            trails, shape, _st = br.run(restart=restart)
+            if wcs is not None:
+                trails = br.trails(wcs)
+            os.makedirs(out_dir, exist_ok=True)
+            M.save_csv(os.path.join(out_dir, f"{name}_spuren.csv"), trails)
+            M.export_frames(trails, br.source, os.path.join(out_dir, FRAMES_DIR), w.log)
+            return "ok", (br, trails)
+
+        def done(ok, res):
+            if not ok:
+                if res is not None and not isinstance(res, StateMismatch):
+                    messagebox.showerror("SSSS", str(res), parent=self.top)
+                return
+            kind, val = res
+            if kind == "mismatch":
+                if messagebox.askyesno("SSSS", _("Im Ausgabeordner liegt ein Lauf mit anderen Dateien oder "
+                                                 "Einstellungen. Verwerfen und neu beginnen?"), parent=self.top):
+                    self._detect(restart=True)
+                return
+            self.batch, self.trails = val
+            self.files, self.ref, self.header, self.crop = [], None, None, None
+            self.out_dir, self.name = out_dir, name
+            n = {c: sum(t.cls == c for t in self.trails) for c in M.CLASSES}
+            self.logp.write(_("Gefunden: {m} Meteore, {s} Satelliten, {f} Flugzeuge, {u} unsicher",
+                              m=n["meteor"], s=n["satellit"], f=n["flugzeug"], u=n["unsicher"]))
+            self._fill()
+        self.worker.start(job, on_done=done, title="RAW-Batches …")
 
     def _fill(self):
         sel = self.tv.selection()
@@ -289,11 +402,11 @@ class MeteorWindow:
 
     def _show(self):
         sel = self.tv.selection()
-        if not sel or not self.files:
+        if not sel or not (self.files or self.batch):
             return
         from PIL import Image, ImageTk
         t = self._trail(sel[0])
-        arr = M.cutout(self.files, self.ref, t)
+        arr = M.cutout_from_crop(t) if t.extra.get("crop") else M.cutout(self.files, self.ref, t)
         cw, ch = max(200, self.canvas.winfo_width()), max(200, self.canvas.winfo_height())
         im = Image.fromarray(arr)
         sc = min(cw / im.width, ch / im.height)
@@ -311,7 +424,14 @@ class MeteorWindow:
         def job(w):
             os.makedirs(self.out_dir, exist_ok=True)
             out = os.path.join(self.out_dir, f"{self.name}_meteor_master.fit")
-            M.build_master(self.files, self.trails, self.ref, out, self.header, w.log)
+            if self.batch is not None:
+                M.build_master_from_crops(self.trails, out, self.header, log=w.log)
+                source_of = self.batch.source
+            else:
+                M.build_master(self.files, self.trails, self.ref, out, self.header, w.log)
+                files = self.files
+                source_of = lambda f: files[f] if 0 <= f < len(files) else None  # noqa: E731
+            M.export_frames(self.trails, source_of, os.path.join(self.out_dir, FRAMES_DIR), w.log)
             M.save_csv(os.path.join(self.out_dir, f"{self.name}_spuren.csv"), self.trails)
             res = [out]
             if self.crop:

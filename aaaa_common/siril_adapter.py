@@ -84,6 +84,7 @@ class DryRunner(SirilRunner):
             raise Cancelled()
         text = C.to_text(args)
         self.history.append(text)
+        args = [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' and a[1] == "-" else a for a in args]
         if args[0] == "register" and "-2pass" in args:
             return
         if args[0] == "seqapplyreg":
