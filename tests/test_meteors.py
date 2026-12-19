@@ -77,7 +77,8 @@ def test_measure_fwhm_bright_noisy_sky():
 
 def test_limits():
     lim = M.limits(M.Params(fwhm=2.46))
-    assert abs(lim.max_width - 8.38) < 0.01
+    assert abs(lim.max_width - 13.3) < 0.01
+    assert abs(M.limits(M.Params(fwhm=1.5)).max_width - 8.5) < 0.01
     assert M.limits(M.Params(fwhm=2.46, max_width=12)).max_width == 12
     assert M.limits(M.Params()).max_width == float("inf")
     lim = M.limits(M.Params(min_length_deg=0.5, scale=44.8))
@@ -112,7 +113,7 @@ def test_filters_cloud_border_width(tmp_path):
         files.append(f)
     logs = []
     # small test image: background block set explicitly (auto = 16 × max width is meant for full-size frames)
-    trails, _ref = M.detect(files, None, M.Params(strip_rows=64, bg_block=40), log=logs.append)
+    trails, _ref = M.detect(files, None, M.Params(width_factor=3.0, strip_rows=64, bg_block=40), log=logs.append)
     assert any("Stern-FWHM" in s for s in logs)
     f3 = [t for t in trails if t.frame == 3]
     assert any(abs(t.x0 - 100) < 15 or abs(t.x1 - 100) < 15 for t in f3), [(t.x0, t.y0, t.x1, t.y1) for t in f3]
@@ -137,7 +138,7 @@ def test_master_from_crops_equals_frame_master(tmp_path):
         write_fits(f, img)
         files.append(f)
     ref = M.median_reference(files, 64, log=lambda *_: None)
-    ctx = M.prepare(ref, M.Params(), log=lambda *_: None)
+    ctx = M.prepare(ref, M.Params(width_factor=3.0), log=lambda *_: None)
     trails = M.detect_files(files, ctx, crop_dir=str(tmp_path / "crops"), log=lambda *_: None)
     M.finish(trails, (H, W), ctx.p)
     assert {t.frame for t in trails if t.selected} == {2, 4}
@@ -173,12 +174,12 @@ def test_export_frames_add_only(tmp_path):
     trails = [mk(1, True), mk(1, True), mk(2, False), mk(3, True)]
     dst = str(tmp_path / "meteors" / "meteor_frames")
     new = M.export_frames(trails, lambda f: files[f], dst, log=lambda *_: None)
-    assert sorted(os.listdir(dst)) == ["DSC_1.NEF", "DSC_3.NEF"] and len(new) == 2
+    assert sorted(n for n in os.listdir(dst) if not n.startswith(".")) == ["DSC_1.NEF", "DSC_3.NEF"] and len(new) == 2
     (tmp_path / "meteors" / "meteor_frames" / "own.txt").write_text("x")      # a file of the user stays
     trails[2].selected = True
     new = M.export_frames(trails, lambda f: files[f], dst, log=lambda *_: None)
     assert [os.path.basename(p) for p in new] == ["DSC_2.NEF"]
-    assert sorted(os.listdir(dst)) == ["DSC_1.NEF", "DSC_2.NEF", "DSC_3.NEF", "own.txt"]
+    assert sorted(n for n in os.listdir(dst) if not n.startswith(".")) == ["DSC_1.NEF", "DSC_2.NEF", "DSC_3.NEF", "own.txt"]
     assert {f: (os.path.getsize(f), os.path.getmtime(f)) for f in files} == before
     assert open(os.path.join(dst, "DSC_3.NEF"), "rb").read() == b"raw3"
 
@@ -233,7 +234,7 @@ def test_detect_classify_master(tmp_path):
         f = str(tmp_path / f"r_{k:03d}.fit")
         write_fits(f, img)
         files.append(f)
-    trails, ref = M.detect(files, None, M.Params(shower="Geminiden", strip_rows=64), wcs=w, log=lambda *_: None)
+    trails, ref = M.detect(files, None, M.Params(width_factor=3.0, shower="Geminiden", strip_rows=64), wcs=w, log=lambda *_: None)
     cls = {(t.frame, t.cls) for t in trails}
     assert (2, "meteor") in cls
     met = next(t for t in trails if t.frame == 2)

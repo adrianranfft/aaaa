@@ -754,4 +754,119 @@ EN = {
         'Only for tracked exposures. Leave off for a fixed tripod: the foreground then stays still and the moving '
         'stars vanish in the reference image. With registration, all frames are aligned to one common reference '
         'frame – over hours on a fixed tripod this fails.',
+    # SSSS registered master
+    'Meteor-Master': 'Meteor master',
+    'Unregistriert: jede Spur bleibt, wo sie im eigenen Bild war – für nachgeführte Aufnahmen oder als Komposit '
+    'über dem Vordergrund. Registriert: jede Spur wird an ihre Himmelsposition im Referenzbild verschoben, alle '
+    'Meteore zeigen auf den Radianten. Dafür wird jedes Trefferbild mit Siril gelöst (Plate-Solve, wird '
+    'gespeichert).':
+        'Unregistered: every trail stays where it was in its own frame – for tracked exposures or as a composite '
+        'over the foreground. Registered: every trail is moved to its sky position in the reference frame, all '
+        'meteors point back to the radiant. For this, every hit frame is plate-solved with Siril (stored for '
+        'later).',
+    'unregistriert': 'unregistered',
+    'registriert (Himmel)': 'registered (sky)',
+    'Referenzbild': 'Reference frame',
+    'Bild, dessen Himmelsausschnitt und Hintergrund der registrierte Master bekommt. Leer = automatisch: das '
+    'gelöste Trefferbild mit den meisten Sternen aus der Mitte der Nacht.':
+        'Frame whose sky area and background the registered master gets. Empty = automatic: the solved hit frame '
+        'with the most stars from the middle of the night.',
+    'Der registrierte Master braucht Siril (Plate-Solve).': 'The registered master needs Siril (plate solving).',
+    'Der registrierte Master braucht gespeicherte Spurausschnitte (Eingang „Ordner mit RAW-Dateien“).':
+        'The registered master needs stored trail crops (input "Folder with RAW files").',
+    # SSSS on several cores
+    'Kerne (0 = auto)': 'Cores (0 = auto)',
+    'Wie viele Bilder gleichzeitig ausgewertet werden. 0 = automatisch: Prozessorkerne − 1, begrenzt durch den '
+    'freien Arbeitsspeicher (etwa 2,5 GB pro Kern bei 45 MP). 1 = nacheinander.':
+        'How many frames are analysed at the same time. 0 = automatic: CPU cores − 1, limited by free memory '
+        '(about 2.5 GB per core at 45 MP). 1 = one after another.',
+    'Vorab konvertieren': 'Convert ahead',
+    'Siril wandelt den nächsten Batch schon um, während der aktuelle ausgewertet wird. Schneller, braucht aber '
+    'doppelt so viel Platz auf der Festplatte (zwei Batches gleichzeitig).':
+        'Siril already converts the next batch while the current one is analysed. Faster, but needs twice the '
+        'disk space (two batches at a time).',
+    # SSSS review (overlay, keys, help)
+    'Hilfe': 'Help',
+    'SSSS – Hilfe': 'SSSS – Help',
+    'Nach Auswahl weiter': 'Advance after selecting',
+    'Nach X, P oder U springt die Liste zur nächsten Spur.': 'After X, P or U the list moves to the next trail.',
+    '↑↓ Spur · ←→ Bild · X / Leertaste an/aus · Shift+X ganzes Bild · P an · U aus · + − 0 Zoom · F1 Hilfe':
+        '↑↓ trail · ←→ frame · X / Space on/off · Shift+X whole frame · P on · U off · + − 0 zoom · F1 help',
+    'Spur(en)': 'trail(s)',
+    'quer durchs Bild': 'across the frame',
+    'periodische Helligkeit (Blinklicht)': 'periodic brightness (flashing light)',
+    'Keine Gesamtvorschau für dieses Bild': 'No full-frame preview for this frame',
+    'Keine Gesamtvorschau: {e}': 'No full-frame preview: {e}',
+    'meteor_frames nicht aktualisiert: {e}': 'meteor_frames not updated: {e}',
+    """Ablauf
+1. Eingang wählen: PPPP-Panel, Ordner mit registrierten FITS oder Ordner mit RAW-Dateien.
+2. „Erkennen“ starten. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
+3. Die Liste durchgehen und Treffer an- oder abwählen. Rechts oben steht der Ausschnitt um die Spur, \
+rechts unten das ganze Bild mit allen Spuren rot markiert.
+4. „Meteor-Master erstellen“ fasst die angewählten Spuren zu einem Bild zusammen.
+
+Tasten (Liste oder Gesamtbild aktiv)
+↑ / ↓        vorige / nächste Spur
+← / →        erste Spur des vorigen / nächsten Bilds mit Treffern
+X, Leertaste  Spur an- oder abwählen
+Shift+X      alle Spuren des Bilds umschalten
+P / U        Spur anwählen / abwählen
++ / − / 0    Gesamtbild hinein- / herauszoomen / einpassen
+F1 oder ?    diese Hilfe · Esc schließt sie
+Mausrad zoomt im Gesamtbild, Ziehen verschiebt es. Beim starken Hineinzoomen werden die Ausschnitte in voller \
+Auflösung eingeblendet.
+„Nach Auswahl weiter“: nach X, P oder U springt die Liste zur nächsten Spur.
+
+Gesamtbild
+Hellrot = aktive Spur, dunkelrot = andere angewählte Spuren, gestrichelt = abgewählt.
+
+Klassen
+Meteor: einzelne Spur, nicht quer durchs ganze Bild – vorausgewählt.
+Satellit: dieselbe Spur auch im Nachbarbild (oder zwei Bilder weiter) oder quer durchs Bild.
+Flugzeug: gestrichelt oder mit periodischer Helligkeit (Blinklicht).
+unsicher: beide Enden am Bildrand.
+SSSS verwirft keine Spur wegen ihrer Klasse; nur die Vorauswahl hängt davon ab.
+
+Spalte „Master“
+☑ = die Spur kommt in den Meteor-Master, und ihr Bild liegt in meteors/meteor_frames.
+
+Ordner meteor_frames
+Enthält Verknüpfungen (oder Kopien) der Bilder mit angewählten Spuren und folgt der Auswahl. SSSS entfernt dort \
+nur Dateien, die es selbst angelegt hat und die unverändert sind. Eigene Dateien und Originale werden nie \
+verändert oder gelöscht.""": """Workflow
+1. Choose the input: PPPP panel, folder with registered FITS or folder with RAW files.
+2. Start "Detect". SSSS looks for trails in the difference image (frame − reference) and classifies them.
+3. Go through the list and select or deselect hits. Top right shows the cutout around the trail, bottom right \
+the whole frame with all trails marked in red.
+4. "Build meteor master" combines the selected trails into one image.
+
+Keys (list or full frame focused)
+↑ / ↓        previous / next trail
+← / →        first trail of the previous / next frame with hits
+X, Space     toggle the trail
+Shift+X      toggle all trails of the frame
+P / U        select / deselect the trail
++ / − / 0    zoom the full frame in / out / fit
+F1 or ?      this help · Esc closes it
+The mouse wheel zooms the full frame, dragging pans it. When zoomed in far, the cutouts are shown at full \
+resolution.
+"Advance after selecting": after X, P or U the list moves to the next trail.
+
+Full frame
+Bright red = active trail, dark red = other selected trails, dashed = deselected.
+
+Classes
+Meteor: single trail, not across the whole frame – preselected.
+Satellite: the same trail also in the neighbouring frame (or two frames on) or across the frame.
+Aircraft: dashed or with periodic brightness (flashing light).
+uncertain: both ends at the image border.
+SSSS never drops a trail because of its class; only the preselection depends on it.
+
+Column "Master"
+☑ = the trail goes into the meteor master and its frame is placed in meteors/meteor_frames.
+
+Folder meteor_frames
+Holds links (or copies) of the frames with selected trails and follows the selection. SSSS only removes files \
+there that it created itself and that are unchanged. Your own files and the originals are never changed or \
+deleted.""",
 }

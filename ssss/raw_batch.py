@@ -109,15 +109,22 @@ def read_conversion(conv_dir, seq=SEQ):
 
 class BatchRun:
     def __init__(self, runner, folder, out_dir, p: M.Params | None = None, size=40, overlap=4,
-                 ref_index=None, log=print, progress=None, files=None, register=False):
+                 ref_index=None, log=print, progress=None, files=None, register=False, workers=1, prefetch=False):
         """register=False (fixed tripod, default): frames stay in camera geometry, the batch median removes the
-        moving stars and keeps the foreground. register=True: registration on one common reference frame."""
+        moving stars and keeps the foreground. register=True: registration on one common reference frame.
+        workers: processes for median/FWHM/detection (0 = auto, 1 = sequential). prefetch: Siril converts the
+        next batch while the current one is detected (two batch folders on disk at a time).
+        Neither changes the results, so neither is part of the run fingerprint."""
         self.r = runner
+        self.workers = int(workers)
+        self.prefetch = bool(prefetch)
+        self.pool = None
         self.register = bool(register)
         self.folder = folder
         self.out_dir = out_dir
         self.work = os.path.join(out_dir, "work")
         self.crop_dir = os.path.join(self.work, "crops")
+        self.preview_dir = os.path.join(self.work, "previews")
         self.state_path = os.path.join(self.work, "state.json")
         self.p = p or M.Params()
         self.size, self.overlap = int(size), int(overlap)
@@ -263,19 +270,38 @@ class BatchRun:
         self.log(f"{len(files)} RAW-Dateien, {len(batches)} Batches à {self.size} (+{self.overlap} Überlappung), "
                  + (f"registriert auf {os.path.basename(files[self.ref_index])}" if self.register
                     else "ohne Registrierung (festes Stativ)"))
+        from ssss import parallel as P
+        n = P.worker_count(self.workers)
+        self.pool = P.make_pool(n, self.log) if n > 1 else None
+        self.log(f"Kerne: {n if self.pool is not None else 1} Worker-Prozess(e)"
+                 + (", nächster Batch wird vorab konvertiert" if self.prefetch else ""))
+        todo = [b for b in batches if self.state["batches"].get(str(b["index"]), {}).get("status") != "done"]
         for b in batches:
-            key = str(b["index"])
-            if self.state["batches"].get(key, {}).get("status") == "done":
+            if b not in todo:
                 self.log(f"Batch {b['index'] + 1}/{len(batches)}: bereits fertig")
-                continue
-            self.progress(f"Batch {b['index'] + 1}/{len(batches)}", b["index"] / len(batches))
-            try:
-                self._batch(b, len(batches))
-            except BatchFailed as e:
-                self.log(f"Batch {b['index'] + 1}: fehlgeschlagen – {e}")
-                self.state["batches"][key] = dict(status="failed", reason=str(e))
-                self._save()
-                shutil.rmtree(self._bdir(b), ignore_errors=True)
+        ahead = {}                              # batch index -> conversion result or BatchFailed (prefetch)
+        try:
+            for i, b in enumerate(todo):
+                key = str(b["index"])
+                self.progress(f"Batch {b['index'] + 1}/{len(batches)}", b["index"] / len(batches))
+                nxt = todo[i + 1] if self.prefetch and i + 1 < len(todo) else None
+                try:
+                    cv = ahead.pop(b["index"], None)
+                    if isinstance(cv, Exception):
+                        raise cv
+                    cv = cv or self._convert(b, len(batches))
+                    self._detect_batch(b, len(batches), cv, nxt, ahead)
+                except BatchFailed as e:
+                    self.log(f"Batch {b['index'] + 1}: fehlgeschlagen – {e}")
+                    self.state["batches"][key] = dict(status="failed", reason=str(e))
+                    self._save()
+                    shutil.rmtree(self._bdir(b), ignore_errors=True)
+        finally:
+            P.shutdown(self.pool)
+            self.pool = None
+            for b in todo:                      # a batch converted ahead but not detected is redone next time
+                if self.state["batches"].get(str(b["index"]), {}).get("status") != "done" and b["index"] in ahead:
+                    shutil.rmtree(self._bdir(b), ignore_errors=True)
         failed = [int(k) + 1 for k, v in self.state["batches"].items() if v.get("status") == "failed"]
         if failed:
             self.log(f"Fehlgeschlagene Batches: {', '.join(map(str, sorted(failed)))} – erneut starten, "
@@ -287,8 +313,9 @@ class BatchRun:
         for v in self.state["batches"].values():
             for d in v.get("trails", []):
                 t = M.Trail(**d)
-                if t.extra.get("crop") and not os.path.isabs(t.extra["crop"]):
-                    t.extra["crop"] = os.path.join(self.crop_dir, t.extra["crop"])
+                for key, d in (("crop", self.crop_dir), ("preview", self.preview_dir)):
+                    if t.extra.get(key) and not os.path.isabs(t.extra[key]):
+                        t.extra[key] = os.path.join(d, t.extra[key])
                 out.append(t)
         if self.state.get("shape"):
             from dataclasses import replace
@@ -302,6 +329,11 @@ class BatchRun:
         return os.path.join(self.work, f"batch_{b['index'] + 1:03d}")
 
     def _batch(self, b, nb):
+        """Convert and detect one batch (sequential path, kept for callers and tests)."""
+        self._detect_batch(b, nb, self._convert(b, nb))
+
+    def _convert(self, b, nb):
+        """Link the batch RAWs, convert (and register) with Siril. -> dict(frames, conv, ref_raw, bdir)"""
         files = self.files
         bdir = self._bdir(b)
         shutil.rmtree(bdir, ignore_errors=True)
@@ -352,15 +384,45 @@ class BatchRun:
             frames.append((gi, path))
         if len(frames) < 3:
             raise BatchFailed(f"nur {len(frames)} Bilder " + ("registriert" if self.register else "konvertiert"))
-        ref = M.median_reference([p for _g, p in frames], self.p.strip_rows, self.log)
+        return dict(frames=frames, conv=conv, ref_raw=ref_raw, bdir=bdir)
+
+    def _convert_ahead(self, b, nb, ahead):
+        """Thread body for prefetch: store the conversion result (or its exception) in ahead."""
+        try:
+            ahead[b["index"]] = self._convert(b, nb)
+        except (BatchFailed, Cancelled) as e:
+            ahead[b["index"]] = e
+        except Exception as e:  # noqa: BLE001 – reported when that batch is due
+            ahead[b["index"]] = BatchFailed(str(e))
+
+    def _detect_batch(self, b, nb, cv, nxt=None, ahead=None):
+        """Median, FWHM and detection of a converted batch; with nxt, Siril converts that batch meanwhile."""
+        import threading
+        th = None
+        if nxt is not None and ahead is not None:
+            th = threading.Thread(target=self._convert_ahead, args=(nxt, nb, ahead), daemon=True)
+            th.start()
+        try:
+            res = self._detect_converted(b, cv, nb)
+        finally:
+            if th is not None:
+                th.join()
+        if self.r.cancel.is_set():          # cancelled during detection or the conversion ahead: not done
+            raise Cancelled()
+        self._finish_batch(b, nb, *res)
+
+    def _detect_converted(self, b, cv, nb):
+        files, frames, conv, ref_raw, bdir = self.files, cv["frames"], cv["conv"], cv["ref_raw"], cv["bdir"]
+        pool = self.pool
+        ref = M.median_reference([p for _g, p in frames], self.p.strip_rows, self.log, pool=pool)
         p = self.p
         if not self.register and p.fwhm <= 0:
             # the median of unregistered frames has no stars: median FWHM of three single frames
             from dataclasses import replace
             import numpy as np
-            from aaaa_common.imgops import read_fits, luminance
-            picks = {0, len(frames) // 2, len(frames) - 1}
-            vals = [M.measure_fwhm(luminance(read_fits(frames[k][1])[0])) for k in sorted(picks)]
+            from ssss import parallel as P
+            picks = [frames[k][1] for k in sorted({0, len(frames) // 2, len(frames) - 1})]
+            vals = list(pool.map(P.fwhm_task, picks)) if pool is not None else [P.fwhm_task(x) for x in picks]
             vals = [v for v in vals if v > 0]
             p = replace(p, fwhm=float(np.median(vals)) if vals else 0.0)
             self.log(f"Stern-FWHM: {p.fwhm:.2f} px (Median aus {len(vals)} Einzelbildern)")
@@ -369,13 +431,20 @@ class BatchRun:
         own = [(g, p) for g, p in frames if b["own"][0] <= g < b["own"][1]]
         trails = M.detect_files([p for _g, p in own], ctx, frames=[g for g, _p in own],
                                 names=[os.path.basename(files[g]) for g, _p in own], crop_dir=self.crop_dir,
-                                log=self.log, cancel=self.r.cancel.is_set)
+                                log=self.log, cancel=self.r.cancel.is_set, preview_dir=self.preview_dir,
+                                pool=pool, ctx_dir=os.path.join(bdir, "ctx"))
         if self.r.cancel.is_set():
             raise Cancelled()
+        return trails, ctx, frames, bdir
+
+    def _finish_batch(self, b, nb, trails, ctx, frames, bdir):
+        """Store the batch's trails as done and delete its folder."""
         if ctx.stats.get("width"):
             self.log(f"  {ctx.stats['width']} Kandidaten wegen zu großer Breite verworfen")
         for t in trails:
-            t.extra["crop"] = os.path.basename(t.extra["crop"])
+            for key in ("crop", "preview"):
+                if t.extra.get(key):
+                    t.extra[key] = os.path.basename(t.extra[key])
         self.state["shape"] = list(ctx.ref_lum.shape)
         self.state["batches"][str(b["index"])] = dict(
             status="done", trails=[asdict(t) for t in trails], fwhm=ctx.p.fwhm, scale=ctx.p.scale,

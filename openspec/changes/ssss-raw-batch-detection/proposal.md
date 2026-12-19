@@ -4,7 +4,7 @@ The first real-data run of SSSS (2026-12-14, Nikon Z 7II, 20 mm, fixed tripod, G
 
 ## What Changes
 
-- **Width filter from the optics:** trails wider than `1 + k × star FWHM` are rejected. The FWHM is measured from the images (Siril registration data or own star measurement), `k` is adjustable (default 3), and a manual maximum width overrides it. In the validation run, width ≤ 8 px and length ≥ 80 px kept exactly the 11 real meteors.
+- **Width filter from the optics:** trails wider than `1 + k × star FWHM` are rejected. The FWHM is measured from the images (Siril registration data or own star measurement), `k` is adjustable (default 5, calibrated to a Gaussian-fit FWHM), and a manual maximum width overrides it. In the validation run, width ≤ 8 px and length ≥ 80 px kept exactly the 11 real meteors.
 - **Plate scale:** taken from the FITS header (`XPIXSZ × XBINNING`, `FOCALLEN`), with a fallback from EXIF (`FocalLengthIn35mmFilm / FocalLength` → sensor width → pixel size). It allows an optional **minimum length in degrees**.
 - **Validity mask:** pixels that are empty in a registered frame or in the reference are not evaluated, so registration borders produce no trails.
 - **Large-scale background removal** of the difference image before thresholding, against clouds and gradients.

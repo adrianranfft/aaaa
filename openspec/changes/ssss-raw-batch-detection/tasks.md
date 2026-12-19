@@ -52,6 +52,7 @@
 - [x] 8.2 FWHM on single frames: minor axis in `measure_fwhm`, median of three frames per batch
 - [x] 8.3 UI checkbox "Registrieren" (off by default) with tooltip, texts DE/EN
 - [x] 8.4 Tests: default mode without registration (resume, overlap, mismatch, originals), register mode, reference choice with registration
+- [x] 8.6 FWHM by per-star elliptical Gaussian fit with offset (isolated stars, minor axis); default k = 5; regression test on a bright noisy sky
 - [ ] 8.5 Real-data run of the whole Z 7II night (1795 frames) without registration: batches, trails, meteor frames folder
 
 ## 6. Verification

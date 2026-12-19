@@ -116,7 +116,7 @@ def test_read_conversion(tmp_path):
 
 def _run(tmp_path, raw, runner, **kw):
     files = B.list_raw(raw)
-    br = B.BatchRun(runner, raw, str(tmp_path / "out"), M.Params(strip_rows=64), size=8, overlap=2,
+    br = B.BatchRun(runner, raw, str(tmp_path / "out"), M.Params(width_factor=3.0, strip_rows=64), size=8, overlap=2,
                     files=files, log=lambda *_: None, **kw)
     return br
 
@@ -168,7 +168,7 @@ def test_state_mismatch(tmp_path):
     raw = _raws(tmp_path, 10)
     _run(tmp_path, raw, FakeRunner(raw)).run()
     files = B.list_raw(raw)
-    br = B.BatchRun(FakeRunner(raw), raw, str(tmp_path / "out"), M.Params(strip_rows=64, sigma=4.0), size=8,
+    br = B.BatchRun(FakeRunner(raw), raw, str(tmp_path / "out"), M.Params(width_factor=3.0, strip_rows=64, sigma=4.0), size=8,
                     overlap=2, files=files, log=lambda *_: None)
     assert br.status()[0] == "mismatch"
     try:
@@ -194,7 +194,7 @@ def test_reference_by_star_count_and_cache(tmp_path):
     r = FakeRunner(raw)
     r.cloudy = {10}                                        # the middle frame has no stars
     logs = []
-    br = B.BatchRun(r, raw, str(tmp_path / "out"), M.Params(strip_rows=64), size=8, overlap=2,
+    br = B.BatchRun(r, raw, str(tmp_path / "out"), M.Params(width_factor=3.0, strip_rows=64), size=8, overlap=2,
                     files=B.list_raw(raw), log=logs.append, register=True)
     br._inputs()
     assert br.ref_index != 10 and 5 <= br.ref_index <= 14, br.ref_index
@@ -203,7 +203,7 @@ def test_reference_by_star_count_and_cache(tmp_path):
     assert not os.path.exists(os.path.join(br.work, "refpick"))
     # second run: taken from the cache, no conversion
     r2 = FakeRunner(raw)
-    br2 = B.BatchRun(r2, raw, str(tmp_path / "out"), M.Params(strip_rows=64), size=8, overlap=2,
+    br2 = B.BatchRun(r2, raw, str(tmp_path / "out"), M.Params(width_factor=3.0, strip_rows=64), size=8, overlap=2,
                      files=B.list_raw(raw), log=lambda *_: None, register=True)
     br2._inputs()
     assert br2.ref_index == br.ref_index and getattr(r2, "converted_candidates", 0) == 0

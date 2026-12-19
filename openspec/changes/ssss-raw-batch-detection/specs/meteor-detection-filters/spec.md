@@ -16,7 +16,7 @@ SSSS SHALL determine the plate scale (arcsec per pixel) as 206.265 × pixel size
 - **THEN** the minimum length in degrees is disabled and the log says why
 
 ### Requirement: Width limit from star FWHM
-Trails whose width (2 × minor-axis sigma + 1) exceeds the maximum width SHALL be rejected. The maximum width SHALL be `1 + k × FWHM`, where FWHM is the median star FWHM of the series in pixels, taken from the Siril registration data if available, otherwise measured on the reference image. The factor `k` SHALL be adjustable (default 3). A manual maximum width SHALL override the computed value. The FWHM and the resulting limit SHALL be shown in the log.
+Trails whose width (2 × minor-axis sigma + 1) exceeds the maximum width SHALL be rejected. The maximum width SHALL be `1 + k × FWHM`, where FWHM is the median star FWHM of the series in pixels, taken from the Siril registration data if available, otherwise measured on the reference image. The own measurement SHALL fit an elliptical Gaussian with a constant offset to each isolated star and use the minor axis, so that a bright or noisy sky does not widen the result. The factor `k` SHALL be adjustable (default 5). A manual maximum width SHALL override the computed value. The FWHM and the resulting limit SHALL be shown in the log.
 
 #### Scenario: Wide cloud band rejected
 - **WHEN** the star FWHM is 2.46 px and a candidate is 50 px wide
