@@ -748,12 +748,13 @@ EN = {
         'The output folder holds a run with other files or settings. Discard it and start over?',
     'RAW-Batches …': 'RAW batches …',
     'Registrieren': 'Register',
-    'Nur für nachgeführte Aufnahmen. Bei festem Stativ aus lassen: dann bleibt der Vordergrund still und die '
-    'wandernden Sterne verschwinden im Vergleichsbild. Mit Registrierung wird auf ein gemeinsames Referenzbild '
-    'ausgerichtet – über Stunden am festen Stativ scheitert das.':
-        'Only for tracked exposures. Leave off for a fixed tripod: the foreground then stays still and the moving '
-        'stars vanish in the reference image. With registration, all frames are aligned to one common reference '
-        'frame – over hours on a fixed tripod this fails.',
+    'Betrifft nur die Erkennung: Die Sterne werden auf ein gemeinsames Referenzbild ausgerichtet. Bei festem '
+    'Stativ aus lassen – über Stunden scheitert das, und der Vordergrund bleibt auch so still, weil der '
+    'Batch-Median die wandernden Sterne entfernt. Für die Himmelsausrichtung der Spuren im Meteor-Master gibt es '
+    'den Modus „registriert (Himmel)“.':
+        'Affects detection only: the stars are aligned to one common reference frame. Leave off for a fixed '
+        'tripod – over hours this fails, and the foreground stays still anyway because the batch median removes '
+        'the moving stars. For the sky alignment of the trails in the meteor master, use the mode "registered (sky)".',
     # SSSS registered master
     'Meteor-Master': 'Meteor master',
     'Unregistriert: jede Spur bleibt, wo sie im eigenen Bild war – für nachgeführte Aufnahmen oder als Komposit '

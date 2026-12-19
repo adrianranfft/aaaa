@@ -151,9 +151,10 @@ class MeteorWindow:
         self.v_register = tk.BooleanVar(value=False)
         cr = ttk.Checkbutton(bf, text="Registrieren", variable=self.v_register)
         cr.grid(row=0, column=4, padx=(8, 0))
-        U.tip(cr, "Nur für nachgeführte Aufnahmen. Bei festem Stativ aus lassen: dann bleibt der Vordergrund "
-                  "still und die wandernden Sterne verschwinden im Vergleichsbild. Mit Registrierung wird auf "
-                  "ein gemeinsames Referenzbild ausgerichtet – über Stunden am festen Stativ scheitert das.")
+        U.tip(cr, "Betrifft nur die Erkennung: Die Sterne werden auf ein gemeinsames Referenzbild ausgerichtet. "
+                  "Bei festem Stativ aus lassen – über Stunden scheitert das, und der Vordergrund bleibt auch so "
+                  "still, weil der Batch-Median die wandernden Sterne entfernt. Für die Himmelsausrichtung der "
+                  "Spuren im Meteor-Master gibt es den Modus „registriert (Himmel)“.")
         self.v_prefetch = tk.BooleanVar(value=False)
         cp = ttk.Checkbutton(bf, text="Vorab konvertieren", variable=self.v_prefetch)
         cp.grid(row=0, column=5, padx=(8, 0))
