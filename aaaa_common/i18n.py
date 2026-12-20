@@ -383,6 +383,9 @@ EN = {
     ".wcs importieren …": "Import .wcs …", "Profile nach Kamera": "Profiles by camera",
     "Kamera / Objektiv · Filter": "Camera / lens · filter", "gemessen": "measured", "Restfehler": "Residual",
     "Abdeckung": "Coverage", "Bildgröße": "Image size", "Eintrag wählen": "Select an entry",
+    "Fisheye (k1 = {k1:.4f}, k2 = {k2:.4f})": "fisheye (k1 = {k1:.4f}, k2 = {k2:.4f})",
+    "Fisheye: je Bild wird nur die Bildmitte gelöst, die Anpassung wächst von innen nach außen.":
+        "Fisheye: only the centre of each frame is solved, the fit grows from the inside out.",
     "Neu messen": "Measure again", "Ordner öffnen": "Open folder", "Aus Liste entfernen": "Remove from list",
     "Profil löschen": "Delete profile", "● vorhanden": "● available", "◐ unsicher": "◐ uncertain",
     "✕ Größe passt nicht": "✕ size mismatch", "○ fehlt": "○ missing", "Stufe 2 (Fisheye)": "Stage 2 (fisheye)",
@@ -392,12 +395,12 @@ EN = {
     "Je Kamera stehen hier die Kombinationen aus Objektiv und Filter, die du brauchst, plus alle vorhandenen "
     "Profile.\n\n● vorhanden: Profil passt (Datum, Restfehler).\n◐ unsicher: Sterne decken das Bild nicht ganz ab "
     "– mit weiteren Bildern neu messen.\n✕ Größe passt nicht: Profil-Bildgröße ≠ Kamera (z. B. Crop-Modus, "
-    "Lightroom-TIFF).\n○ fehlt: gewünscht, aber noch nicht gemessen.\nStufe 2: Fisheye-Objektive folgen später."
-    "\n\nNeue Kombination: „+ Kombination“. Nicht mehr benötigt: „Aus Liste entfernen“.":
+    "Lightroom-TIFF).\n○ fehlt: gewünscht, aber noch nicht gemessen.\n"
+    "\nNeue Kombination: „+ Kombination“. Nicht mehr benötigt: „Aus Liste entfernen“.":
         "For each camera, this lists the lens and filter combinations you need plus all existing profiles.\n\n"
         "● available: profile fits (date, residual).\n◐ uncertain: stars do not cover the whole image – measure "
         "again with more frames.\n✕ size mismatch: profile image size ≠ camera (e.g. crop mode, Lightroom TIFF).\n"
-        "○ missing: wanted but not measured yet.\nStage 2: fisheye lenses will follow later.\n\nNew combination: "
+        "○ missing: wanted but not measured yet.\n\nNew combination: "
         "“+ Combination”. No longer needed: “Remove from list”.",
     "Eine Kombination aus Kamera, Objektiv und Filter in die Liste aufnehmen, die ein Profil braucht. Ein neuer "
     "Filter kann dabei direkt eingetippt werden.": "Add a camera, lens and filter combination that needs a "
@@ -532,11 +535,11 @@ EN = {
     'Sterne': 'Stars',
     'Auf alle übernehmen': 'Apply to all',
     'Auf markierte übernehmen': 'Apply to selected',
-    'Auswahl an/aus': 'Toggle selection',
     'Autocrop': 'Autocrop',
     'Automatischer Import': 'Automatic import',
     'Automatischer Import …': 'Automatic import …',
     'Bild': 'Frame',
+    'Datei': 'File',
     'Bild {a}/{b}': 'Frame {a}/{b}',
     'Cosmetic Correction': 'Cosmetic correction',
     'Diesem Panel zuweisen': 'Assign to this panel',
@@ -556,7 +559,7 @@ EN = {
     'Flugzeug': 'Aircraft',
     'Gaia lokal': 'Gaia local',
     'Gaia online': 'Gaia online',
-    'Gefunden: {m} Meteore, {s} Satelliten, {f} Flugzeuge, {u} unsicher': 'Found: {m} meteors, {s} satellites, {f} aircraft, {u} uncertain',
+    'Gefunden: {m} Meteore, {s} Satelliten, {f} Flugzeuge, {u} unsicher, {a} Artefakte': 'Found: {m} meteors, {s} satellites, {f} aircraft, {u} uncertain, {a} artefacts',
     'Gelöstes Bild (optional)': 'Solved image (optional)',
     'Geminiden': 'Geminids',
     'Gewichtung': 'Weighting',
@@ -593,7 +596,6 @@ EN = {
     'Meteor': 'Meteor',
     'Meteor-Master erstellen': 'Create meteor master',
     'SSSS – Meteore: Erkennung und Meteor-Master': 'SSSS – meteors: detection and meteor master',
-    'SSSS …': 'SSSS …',
     'Mindestlänge (px)': 'Min. length (px)',
     'Nacht-Ordner': 'Night folder',
     'Neu …': 'New …',
@@ -608,7 +610,6 @@ EN = {
     'Polynom': 'Polynomial',
     'Polynomgrad': 'Polynomial degree',
     'Position wie': 'Position as',
-    'Projekt öffnen …': 'Open project …',
     'Projektion': 'Projection',
     'Quadrantiden': 'Quadrantids',
     'RBF': 'RBF',
@@ -640,7 +641,6 @@ EN = {
     'Verarbeitung': 'Processing',
     'Verfahren': 'Method',
     'Vorschau berechnen': 'Compute preview',
-    'PPPP-Panel': 'PPPP panel',
     'Weißreferenz': 'White reference',
     'Zeit': 'Time',
     'Zeitlücke (min)': 'Time gap (min)',
@@ -710,7 +710,6 @@ EN = {
     'Bias': 'Bias',
     'Dark-Flats': 'Dark flats',
     'Zu wenige registrierte Bilder ({n}).': 'Too few registered frames ({n}).',
-    'Registrierte Bilder fehlen – erzeuge {s}': 'Registered frames missing – creating {s}',
     'Meteor-Master: {f}': 'Meteor master: {f}',
     '{s} {name} automatisch löschen – {txt}': 'Delete {s} {name} automatically – {txt}',
     # ---------------------------------------------------------------- SSSS RAW batches + filters
@@ -781,6 +780,13 @@ EN = {
     'freien Arbeitsspeicher (etwa 2,5 GB pro Kern bei 45 MP). 1 = nacheinander.':
         'How many frames are analysed at the same time. 0 = automatic: CPU cores − 1, limited by free memory '
         '(about 2.5 GB per core at 45 MP). 1 = one after another.',
+    'RAM-Anteil (%)': 'RAM share (%)',
+    'Wie viel des gerade freien Arbeitsspeichers SSSS für gleichzeitige Arbeit einplanen darf. Vor jedem Schritt '
+    '(Median, FWHM, Erkennung) wird neu gemessen; passen weniger Aufgaben hinein, laufen weniger gleichzeitig. '
+    'Kleiner = sicherer neben Siril, aber langsamer.':
+        'How much of the currently free memory SSSS may plan to use for parallel work. Measured again before each '
+        'step (median, FWHM, detection); if fewer tasks fit, fewer run at the same time. Smaller = safer next to '
+        'Siril, but slower.',
     'Vorab konvertieren': 'Convert ahead',
     'Siril wandelt den nächsten Batch schon um, während der aktuelle ausgewertet wird. Schneller, braucht aber '
     'doppelt so viel Platz auf der Festplatte (zwei Batches gleichzeitig).':
@@ -790,17 +796,43 @@ EN = {
     'Hilfe': 'Help',
     'SSSS – Hilfe': 'SSSS – Help',
     'Nach Auswahl weiter': 'Advance after selecting',
-    'Nach X, P oder U springt die Liste zur nächsten Spur.': 'After X, P or U the list moves to the next trail.',
-    '↑↓ Spur · ←→ Bild · X / Leertaste an/aus · Shift+X ganzes Bild · P an · U aus · + − 0 Zoom · F1 Hilfe':
-        '↑↓ trail · ←→ frame · X / Space on/off · Shift+X whole frame · P on · U off · + − 0 zoom · F1 help',
+    'Nach M oder U springt die Liste zur nächsten Spur.': 'After M or U the list moves to the next trail.',
+    '↑↓ Spur · ←→ Bild · M Meteor (Master) · U abwählen · Shift+M / Shift+U ganzes Bild · '
+    'Strg+Tab Reiter · + − 0 Zoom · F1 Hilfe':
+        '↑↓ trail · ←→ frame · M meteor (master) · U deselect · Shift+M / Shift+U whole frame · '
+        'Ctrl+Tab tab · + − 0 zoom · F1 help',
+    'Markieren (M)': 'Mark (M)',
+    'Abwählen (U)': 'Deselect (U)',
+    'Kandidaten': 'Candidates',
+    'Bestätigt': 'Confirmed',
+    'Angewählt': 'Selected',
+    'Alle': 'All',
+    'kein Master': 'no master',
+    'bestätigt': 'confirmed',
+    'Grün = die Spur kommt in den Meteor-Master, rot = nicht.': 'Green = the trail goes into the meteor master, red = it does not.',
+    'Spuren nach Klasse. „Kandidaten“: noch nicht bestätigt, „Bestätigt“: mit M bestätigt. '
+    'Strg+Tab / Strg+Shift+Tab wechselt den Reiter.':
+        'Trails by class. "Candidates": not yet confirmed, "Confirmed": confirmed with M. '
+        'Ctrl+Tab / Ctrl+Shift+Tab switches the tab.',
     'Spur(en)': 'trail(s)',
     'quer durchs Bild': 'across the frame',
+    'Artefakt': 'Artefact',
+    'unscharf (Wolke/Dunst)': 'unsharp (cloud/haze)',
+    'Doppellinie': 'double line',
+    'Bild aufgehellt': 'frame brightened',
+    'Blinklicht?': 'flashing light?',
+    'rot – Flugzeug?': 'red – aircraft?',
+    'rot + Nachbarbild': 'red + neighbouring frame',
+    'rot + Blinklicht': 'red + flashing light',
+    'Kontrast': 'contrast',
+    'gleiche Stelle': 'same place',
     'periodische Helligkeit (Blinklicht)': 'periodic brightness (flashing light)',
     'Keine Gesamtvorschau für dieses Bild': 'No full-frame preview for this frame',
     'Keine Gesamtvorschau: {e}': 'No full-frame preview: {e}',
     'meteor_frames nicht aktualisiert: {e}': 'meteor_frames not updated: {e}',
     """Ablauf
-1. Eingang wählen: PPPP-Panel, Ordner mit registrierten FITS oder Ordner mit RAW-Dateien.
+1. Eingang wählen: Ordner mit registrierten FITS oder Ordner mit RAW-Dateien – oder ein gespeichertes \
+SSSS-Projekt öffnen.
 2. „Erkennen“ starten. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
 3. Die Liste durchgehen und Treffer an- oder abwählen. Rechts oben steht der Ausschnitt um die Spur, \
 rechts unten das ganze Bild mit allen Spuren rot markiert.
@@ -809,14 +841,25 @@ rechts unten das ganze Bild mit allen Spuren rot markiert.
 Tasten (Liste oder Gesamtbild aktiv)
 ↑ / ↓        vorige / nächste Spur
 ← / →        erste Spur des vorigen / nächsten Bilds mit Treffern
-X, Leertaste  Spur an- oder abwählen
-Shift+X      alle Spuren des Bilds umschalten
-P / U        Spur anwählen / abwählen
+M            Meteor markieren: kommt in den Master und gilt als bestätigt
+U            Markierung entfernen: nicht in den Master
+Shift+M / U  alle Spuren des Bilds markieren / abwählen
+Strg+Tab     nächster Reiter · Strg+Shift+Tab voriger Reiter
 + / − / 0    Gesamtbild hinein- / herauszoomen / einpassen
 F1 oder ?    diese Hilfe · Esc schließt sie
 Mausrad zoomt im Gesamtbild, Ziehen verschiebt es. Beim starken Hineinzoomen werden die Ausschnitte in voller \
 Auflösung eingeblendet.
-„Nach Auswahl weiter“: nach X, P oder U springt die Liste zur nächsten Spur.
+„Nach Auswahl weiter“: nach M oder U springt die Liste zur nächsten Spur.
+
+Reiter
+Die Liste ist nach Klassen aufgeteilt, in Klammern steht die Anzahl. „Kandidaten“ enthält die noch nicht \
+bestätigten Meteore, „Bestätigt“ die mit M markierten – sie müssen nicht erneut geprüft werden. \
+„Angewählt“ zeigt alles, was in den Master kommt, „Alle“ jede Spur.
+Vorgehen: zuerst Satellit, Flugzeug und unsicher durchsehen und übersehene Meteore mit M übernehmen, dann im \
+Reiter „Kandidaten“ Treffer mit M markieren und Fehltreffer mit U abwählen. Es gibt keine Umschalttaste: ein \
+zweites M ändert nichts, nur U nimmt die Markierung zurück. Eine geänderte Spur bleibt sichtbar, bis der Reiter \
+gewechselt wird. „Klasse ändern“ hebt die Bestätigung auf; „Nur Meteore“ und „Nur Strom“ lassen bestätigte \
+Meteore angewählt.
 
 Gesamtbild
 Hellrot = aktive Spur, dunkelrot = andere angewählte Spuren, gestrichelt = abgewählt.
@@ -824,18 +867,31 @@ Hellrot = aktive Spur, dunkelrot = andere angewählte Spuren, gestrichelt = abge
 Klassen
 Meteor: einzelne Spur, nicht quer durchs ganze Bild – vorausgewählt.
 Satellit: dieselbe Spur auch im Nachbarbild (oder zwei Bilder weiter) oder quer durchs Bild.
-Flugzeug: gestrichelt oder mit periodischer Helligkeit (Blinklicht).
-unsicher: beide Enden am Bildrand.
+Flugzeug: gestrichelt, periodische Helligkeit, Doppellinie (Positionslichter) oder rot und im \
+Nachbarbild bzw. mit Blinklicht.
+unsicher: beide Enden am Bildrand, oder das ganze Bild ist aufgehellt (Lampe, Scheinwerfer).
+Artefakt: kein bewegtes Licht – dieselbe Stelle in mindestens 3 anderen Bildern (Horizont, Sternreste) oder \
+unscharf wie eine Wolke („unscharf (Wolke/Dunst)“).
+Hinweise „Blinklicht?“ und „rot – Flugzeug?“ ändern die Klasse nicht.
 SSSS verwirft keine Spur wegen ihrer Klasse; nur die Vorauswahl hängt davon ab.
 
 Spalte „Master“
 ☑ = die Spur kommt in den Meteor-Master, und ihr Bild liegt in meteors/meteor_frames.
+☑ ✓ = bestätigter Meteor.
+Rechts neben dem Ausschnitt: grün „X Master“ = angewählt, rot „– kein Master“ = abgewählt.
 
 Ordner meteor_frames
 Enthält Verknüpfungen (oder Kopien) der Bilder mit angewählten Spuren und folgt der Auswahl. SSSS entfernt dort \
 nur Dateien, die es selbst angelegt hat und die unverändert sind. Eigene Dateien und Originale werden nie \
-verändert oder gelöscht.""": """Workflow
-1. Choose the input: PPPP panel, folder with registered FITS or folder with RAW files.
+verändert oder gelöscht.
+
+SSSS-Projekt
+Jeder Lauf wird als meteors/ssss_project.json im Eingangsordner gespeichert: Eingang, Einstellungen und die \
+Spurliste mit deiner Auswahl. SSSS speichert automatisch nach dem Erkennen, nach jeder Änderung der Auswahl und \
+nach dem Erstellen eines Masters. „Öffnen …“ oder die Liste der letzten Projekte stellt alles wieder her, ohne \
+neu zu erkennen. Der Eingangsordner kann als Ganzes verschoben werden. Eine neue Erkennung im selben Ordner \
+ersetzt die Spurliste und die Auswahl (SSSS fragt vorher).""": """Workflow
+1. Choose the input: folder with registered FITS or folder with RAW files – or open a saved SSSS project.
 2. Start "Detect". SSSS looks for trails in the difference image (frame − reference) and classifies them.
 3. Go through the list and select or deselect hits. Top right shows the cutout around the trail, bottom right \
 the whole frame with all trails marked in red.
@@ -844,14 +900,24 @@ the whole frame with all trails marked in red.
 Keys (list or full frame focused)
 ↑ / ↓        previous / next trail
 ← / →        first trail of the previous / next frame with hits
-X, Space     toggle the trail
-Shift+X      toggle all trails of the frame
-P / U        select / deselect the trail
+M            mark as meteor: goes into the master and counts as confirmed
+U            remove the mark: not in the master
+Shift+M / U  mark / deselect all trails of the frame
+Ctrl+Tab     next tab · Ctrl+Shift+Tab previous tab
 + / − / 0    zoom the full frame in / out / fit
 F1 or ?      this help · Esc closes it
 The mouse wheel zooms the full frame, dragging pans it. When zoomed in far, the cutouts are shown at full \
 resolution.
-"Advance after selecting": after X, P or U the list moves to the next trail.
+"Advance after selecting": after M or U the list moves to the next trail.
+
+Tabs
+The list is split by class; the number in brackets is the count. "Candidates" holds the meteors not yet \
+confirmed, "Confirmed" those marked with M – they need no second review. "Selected" shows everything that \
+goes into the master, "All" every trail.
+Workflow: first go through satellite, aircraft and uncertain and take over missed meteors with M, then confirm \
+hits in the "Candidates" tab with M and deselect false hits with U. There is no toggle key: a second M changes \
+nothing, only U removes the mark. A changed trail stays visible until the tab is switched. "Change class" \
+removes the confirmation; "Meteors only" and "Shower only" keep confirmed meteors selected.
 
 Full frame
 Bright red = active trail, dark red = other selected trails, dashed = deselected.
@@ -859,15 +925,89 @@ Bright red = active trail, dark red = other selected trails, dashed = deselected
 Classes
 Meteor: single trail, not across the whole frame – preselected.
 Satellite: the same trail also in the neighbouring frame (or two frames on) or across the frame.
-Aircraft: dashed or with periodic brightness (flashing light).
-uncertain: both ends at the image border.
+Aircraft: dashed, periodic brightness, double line (navigation lights) or red and also in the \
+neighbouring frame or with a flashing light.
+uncertain: both ends at the image border, or the whole frame is brightened (torch, headlights).
+Artefact: no moving light – the same place in at least 3 other frames (horizon, star residues) or unsharp \
+like a cloud ("unsharp (cloud/haze)").
+The notes "flashing light?" and "red – aircraft?" do not change the class.
 SSSS never drops a trail because of its class; only the preselection depends on it.
 
 Column "Master"
 ☑ = the trail goes into the meteor master and its frame is placed in meteors/meteor_frames.
+☑ ✓ = confirmed meteor.
+Right of the cutout: green "X Master" = selected, red "– no master" = deselected.
 
 Folder meteor_frames
 Holds links (or copies) of the frames with selected trails and follows the selection. SSSS only removes files \
 there that it created itself and that are unchanged. Your own files and the originals are never changed or \
-deleted.""",
+deleted.
+
+SSSS project
+Every run is saved as meteors/ssss_project.json in the input folder: input, settings and the trail list with \
+your selection. SSSS saves automatically after detection, after every change of the selection and after building \
+a master. "Open …" or the list of recent projects restores everything without detecting again. The input folder \
+can be moved as a whole. A new detection in the same folder replaces the trail list and the selection (SSSS asks \
+first).""",
+    'SSSS-Projekt': 'SSSS project',
+    'Ein früherer Lauf mit Einstellungen und deiner Auswahl. Die Liste zeigt die zuletzt benutzten Projekte.':
+        'An earlier run with its settings and your selection. The list shows the recently used projects.',
+    'Zuletzt benutzte SSSS-Projekte. Auswählen öffnet das Projekt.':
+        'Recently used SSSS projects. Selecting one opens it.',
+    'In diesem Ordner gibt es schon ein SSSS-Projekt. Öffnen?': 'This folder already has an SSSS project. Open it?',
+    'In diesem Ordner gibt es schon ein SSSS-Projekt. Eine neue Erkennung ersetzt die Spurliste und deine Auswahl. '
+    'Fortfahren?': 'This folder already has an SSSS project. A new detection replaces the trail list and your '
+                   'selection. Continue?',
+    'SSSS-Projekt nicht gespeichert: {e}': 'SSSS project not saved: {e}',
+    'SSSS-Projekt öffnen': 'Open SSSS project',
+    'Kein SSSS-Projekt gefunden.': 'No SSSS project found.',
+    'SSSS-Projekt geöffnet: {p} – {n} Spuren': 'SSSS project opened: {p} – {n} trails',
+    '{n} von {m} Bildern fehlen – Vorschauen und Master sind dafür nicht möglich.':
+        '{n} of {m} frames are missing – no previews or master for them.',
+    'Vergleichsbild nicht lesbar: {e}': 'Reference image not readable: {e}',
+    'Vergleichsbild …': 'Reference image …',
+    'Vergleichsbild wird berechnet …': 'Computing the reference image …',
+    'Bild fehlt': 'Frame missing',
+    'Brennweite (mm, 0 = auto)': 'Focal length (mm, 0 = auto)',
+    'Objektivdatei gespeichert: {f}': 'Lens file saved: {f}',
+    'Objektivdatei nicht gespeichert: {e}': 'Lens file not saved: {e}',
+    'Brennweite des Objektivs für diesen Bilderordner, wenn EXIF falsch ist (z. B. manuelles Objektiv). '
+    'Gemeint ist der Maßstab in der Bildmitte, bei Fisheyes oft nicht die Nennbrennweite. 0 = automatisch: '
+    'gemessener Wert aus dem Plate-Solve, sonst EXIF. Wird in aaaa_lens.json im Bilderordner gespeichert, die '
+    'Originale bleiben unverändert.':
+        'Focal length of the lens for this image folder if EXIF is wrong (e.g. manual lens). It means the scale in '
+        'the image centre, for fisheyes often not the nominal focal length. 0 = automatic: measured value from the '
+        'plate solve, else EXIF. Stored in aaaa_lens.json in the image folder, the originals stay unchanged.',
+    'Abbildung des Objektivs: normal (rektilinear) oder Fisheye. Beim ersten Plate-Solve wird die Objektivform '
+    'gemessen und in aaaa_lens.json gespeichert; diese Vorgabe gilt nur, wenn die Messung nicht gelingt. Mit einem '
+    'DDDD-Profil wird sie nicht gebraucht.':
+        'Lens projection: normal (rectilinear) or fisheye. The lens shape is measured at the first plate solve and '
+        'stored in aaaa_lens.json; this setting only applies if the measurement fails. Not needed with a DDDD '
+        'profile.',
+    'Objektiv (DDDD)': 'Lens (DDDD)',
+    'Plate-Solve': 'Plate solve',
+    'Prüfbilder (15 min / 50 Bilder)': 'check frames (15 min / 50 frames)',
+    'alle Bilder einzeln': 'every frame',
+    'nur Trefferbilder': 'hit frames only',
+    'Keine Sternmuster aus der Erkennung (älterer Lauf) – nur Prüfbilder, keine Sprungkandidaten':
+        'No star patterns from the detection (older run) – check frames only, no jump candidates',
+    'Wie der registrierte Master die Bilder löst. Prüfbilder: alle 15 Minuten bzw. 50 Bilder wird das Bild mit den '
+    'meisten Sternen gelöst; alle anderen Bilder bekommen dessen Lösung, gedreht um die Sternzeit. Weichen zwei '
+    'Prüfbilder voneinander ab oder springt das Sternmuster aus der Erkennung, sucht SSSS das Bild mit der '
+    'Verstellung durch Halbieren. Alle Bilder einzeln: jedes Bild wird gelöst (sehr langsam), nicht lösbare '
+    'bekommen die Lösung eines Nachbarbildes derselben Aufstellung. Nur Trefferbilder: nur Bilder mit Meteoren '
+    'werden gelöst (früheres Verhalten).':
+        'How the registered master solves the frames. Check frames: every 15 minutes or 50 frames the frame with '
+        'the most stars is solved; all other frames get its solution, rotated by sidereal time. If two check '
+        'frames disagree or the star pattern from the detection jumps, SSSS finds the frame where the camera was '
+        'moved by halving. Every frame: each frame is solved (very slow), unsolvable ones get the solution of a '
+        'neighbour of the same setup. Hit frames only: only frames with meteors are solved (previous behaviour).',
+    'automatisch (EXIF)': 'automatic (EXIF)',
+    'Objektiv aus der DDDD-Ausrüstung. Gibt es in DDDD ein Profil für Kamera und Objektiv, richtet der '
+    'registrierte Meteor-Master das ganze Bild genau aus (auch Fisheye-Ränder). automatisch = Objektiv über den '
+    'EXIF-Namen finden – bei manuellen Objektiven fehlt er, dann hier wählen. Wird in aaaa_lens.json im '
+    'Bilderordner gespeichert.':
+        'Lens from the DDDD equipment. If DDDD has a profile for camera and lens, the registered meteor master '
+        'aligns the whole frame exactly (fisheye edges too). automatic = find the lens by its EXIF name – manual '
+        'lenses have none, then choose it here. Stored in aaaa_lens.json in the image folder.',
 }

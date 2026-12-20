@@ -11,7 +11,7 @@ SHARED = "aaaa_common"
 LAUNCHERS = {"PPPP": "PPPP_Pano_Panel_Pre_Processor.py", "SSSS": "SSSS_Shooting_Star_Streak_Scanner.py",
              "TTTT": "TTTT_Tweak_The_Tiny_Twinklers.py", "DDDD": "DDDD_Distortion_Dossier_Data_Depot.py"}
 # the only cross-tool imports that are allowed: PPPP opens the SSSS and the lens profile window
-ALLOWED_CROSS = {("pppp", "ssss.app_ssss"), ("pppp", "dddd.app_dddd")}
+ALLOWED_CROSS = {("pppp", "dddd.app_dddd")}
 PACKAGES = TOOL_FOLDERS + [SHARED]
 
 

@@ -28,7 +28,7 @@ SHOWERS = {
     "Leoniden": (152.0, 22.0), "Orioniden": (95.0, 16.0), "Lyriden": (272.0, 33.0),
     "Eta-Aquariiden": (338.0, -1.0), "Ursiden": (217.0, 76.0), "Tauriden (Süd)": (52.0, 15.0),
 }
-CLASSES = ("meteor", "satellit", "flugzeug", "unsicher")
+CLASSES = ("meteor", "satellit", "flugzeug", "unsicher", "artefakt")
 
 
 @dataclass
@@ -90,7 +90,8 @@ def limits(p: Params) -> Limits:
 
 def plate_scale(fits_path=None, raw_path=None):
     """
-    Plate scale in arcsec/px. Order: FITS header (XPIXSZ × XBINNING, FOCALLEN) -> camera_info of the RAW
+    Plate scale in arcsec/px. The lens file (aaaa_lens.json) of the RAW or FITS folder wins; then FITS
+    header (XPIXSZ × XBINNING, FOCALLEN) -> camera_info of the RAW
     (EXIF focal plane resolution / sensor table / 35 mm equivalent) with the EXIF focal length.
     -> (scale, source); (0.0, "") if unknown.
     """
@@ -118,6 +119,11 @@ def plate_scale(fits_path=None, raw_path=None):
                 pix, src = float(ci["pixel_um"]), ci.get("pixel_source") or "EXIF"
                 # FITS after convert can be smaller than the RAW size used for the pixel size – ignore
             width = width or ci.get("width", 0)
+    from aaaa_common import lens_sidecar as LS
+    for folder in dict.fromkeys(os.path.dirname(p) for p in (raw_path, fits_path) if p):
+        s, lsrc = LS.scale_for(folder, pix)
+        if s > 0:
+            return s, lsrc
     if pix > 0 and focal > 0:
         return 206.265 * pix / focal, src
     return 0.0, ""
@@ -243,9 +249,12 @@ class Trail:
 
 def _open_unscaled(path):
     """Open memory-mapped without astropy scaling (integer FITS from Siril carry BZERO, which
-    blocks memmap). -> (hdulist, data, bscale, bzero); scaling is applied per strip by the caller."""
+    blocks memmap). -> (hdulist, data, bscale, bzero); scaling is applied per strip by the caller.
+    mode="denywrite" maps read-only (ACCESS_READ): astropy's default "readonly" maps copy-on-write,
+    which on Windows commits the whole file size per open file and process -> MemoryError with many
+    files and workers."""
     from astropy.io import fits
-    hd = fits.open(path, memmap=True, do_not_scale_image_data=True)
+    hd = fits.open(path, mode="denywrite", memmap=True, do_not_scale_image_data=True)
     hdu = next(h for h in hd if h.data is not None)
     return hd, hdu.data, float(hdu.header.get("BSCALE", 1.0)), float(hdu.header.get("BZERO", 0.0))
 
@@ -281,12 +290,14 @@ def median_strip(files, y, y1, min_cover=3):
             hd.close()
 
 
-def median_reference(files, strip_rows=256, log=print, min_cover=3, pool=None):
+def median_reference(files, strip_rows=256, log=print, min_cover=3, pool=None, budget=None, mem=None):
     """
     Median per channel over all images, strip by strip (memory). -> (C, H, W)
     Pixels that are 0 (no data, e.g. registration borders) are ignored; where fewer than `min_cover`
     images have data, the reference is 0 (= invalid, see valid_mask).
     pool: optional process pool (ssss.parallel); strips are then computed by the workers.
+    budget: share of the free memory for the strips running at once (default ssss.parallel.DEFAULT_BUDGET);
+    the strip height and the number of strips at once follow it. mem: optional parallel.MemWatch.
     """
     opened = [_open_unscaled(f) for f in files]
     min_cover = min(min_cover, len(files))
@@ -296,27 +307,38 @@ def median_reference(files, strip_rows=256, log=print, min_cover=3, pool=None):
         C, H, W = cube_shape
         ref = np.zeros(cube_shape, np.float32)
         if pool is not None:
-            # several strips are in memory at once: smaller strips keep the peak like the sequential run
+            from ssss import parallel as P
+            budget = P.DEFAULT_BUDGET if budget is None else budget
             n = max(1, getattr(pool, "_max_workers", 1))
-            strip_rows = max(16, strip_rows // n)
+            # several strips are in memory at once: rows per strip from the budget share of one worker
+            avail = P.budget_bytes(budget)
+            row_bytes = P.task_bytes("median", cube_shape, len(files), 1)
+            fit_rows = int(avail // (n * row_bytes)) if avail is not None else strip_rows // n
+            strip_rows = max(16, min(strip_rows, fit_rows))
+            k, note = P.slots(pool, P.task_bytes("median", cube_shape, len(files), strip_rows), budget)
+            if note:
+                log(f"  Median: {note}")
         strips = [(y, min(H, y + strip_rows)) for y in range(0, H, strip_rows)]
         if pool is not None:
-            from ssss import parallel as P
-            futs = [pool.submit(P.median_task, list(files), y, y1, min_cover) for y, y1 in strips]
             failed = 0
-            for k, ((y, y1), fu) in enumerate(zip(strips, futs)):
+            jobs = [(list(files), y, y1, min_cover) for y, y1 in strips]
+            for kk, ((y, y1), fu) in enumerate(zip(strips, P.bounded(pool, P.median_task, jobs, k))):
                 try:
-                    ref[:, y:y1] = fu.result()
+                    ref[:, y:y1], peak = fu.result()
+                    if mem is not None:
+                        mem.worker(peak)
                 except Exception:  # noqa: BLE001 – e.g. MemoryError in a worker: compute this strip here
                     failed += 1
                     ref[:, y:y1] = _median_rows(opened, y, y1, min_cover)
-                log(f"  Median: Zeile {y1}/{H}") if k % 8 == 7 else None
+                if mem is not None:
+                    mem.sample()
+                log(f"  Median: Zeile {y1}/{H}") if kk % 8 == 7 else None
             if failed:
                 log(f"  Median: {failed} Streifen im Hauptprozess nachgerechnet (Worker-Fehler, z. B. Speicher)")
         else:
-            for k, (y, y1) in enumerate(strips):
+            for kk, (y, y1) in enumerate(strips):
                 ref[:, y:y1] = _median_rows(opened, y, y1, min_cover)
-                log(f"  Median: Zeile {y1}/{H}") if k % 8 == 7 else None
+                log(f"  Median: Zeile {y1}/{H}") if kk % 8 == 7 else None
     finally:
         for hd, *_ in opened:
             hd.close()
@@ -327,7 +349,9 @@ def median_reference(files, strip_rows=256, log=print, min_cover=3, pool=None):
 # detection
 # =============================================================================
 
-def _components(mask, weight, p: Params, lim: Limits | None = None, stats=None):
+def _components(mask, weight, p: Params, lim: Limits | None = None, stats=None, scale=None):
+    """Elongated connected components of mask. weight / scale (scale optional) weights the pixels; only the
+    component pixels are divided, so no full-size weight array is needed."""
     from scipy import ndimage
     lim = lim or limits(p)
     lab, n = ndimage.label(ndimage.binary_dilation(mask, iterations=1))
@@ -340,7 +364,10 @@ def _components(mask, weight, p: Params, lim: Limits | None = None, stats=None):
         if sub.sum() < 6:
             continue
         ys, xs = np.nonzero(sub)
-        w = np.clip(weight[sl][sub], 0, None) + 1e-6
+        w = weight[sl][sub]
+        if scale is not None:
+            w = w / scale
+        w = np.clip(w, 0, None) + 1e-6
         ys = ys + sl[0].start
         xs = xs + sl[1].start
         mx, my = np.average(xs, weights=w), np.average(ys, weights=w)
@@ -379,7 +406,13 @@ def valid_mask(data, erode=0):
     borders with 0). Eroded by `erode` px so that the border itself does not show up. -> bool (H, W)"""
     from scipy import ndimage
     d = as_cube(np.asarray(data))
-    v = np.all(np.isfinite(d), axis=0) & np.any(d != 0, axis=0)
+    v = np.isfinite(d[0])                 # channel by channel: no C × H × W temporaries
+    nz = d[0] != 0
+    for c in range(1, d.shape[0]):
+        v &= np.isfinite(d[c])
+        nz |= d[c] != 0
+    v &= nz
+    del nz
     if erode > 0 and not v.all():
         v = ndimage.minimum_filter(v.astype(np.uint8), size=2 * int(erode) + 1).astype(bool)
     return v
@@ -390,21 +423,21 @@ def detect_frame(frame_lum, ref_lum, p: Params, sky=None, star_mask=None, noise=
     from scipy import ndimage
     from aaaa_common.stars import background
     lim = lim or limits(p)
-    diff = frame_lum - ref_lum
+    diff = np.subtract(frame_lum, ref_lum, dtype=np.float32)
     if valid is not None:
-        diff = np.where(valid, diff, 0).astype(np.float32)
+        diff[~valid] = 0
     # large-scale background (clouds, gradients) before thresholding
     if min(diff.shape) >= 2 * lim.bg_block:
-        diff = diff - background(diff, lim.bg_block)
+        diff -= background(diff, lim.bg_block)
     s = noise or mad(diff[::4, ::4]) or 1e-6
     sm = ndimage.gaussian_filter(diff, 1.2)
     base = 0.0
     if lim.tophat:
         # white top-hat: removes structures wider than the window (cloud detail), keeps thin trails
-        sm = sm - ndimage.grey_opening(sm, size=(lim.tophat, lim.tophat))
+        sm -= ndimage.grey_opening(sm, size=(lim.tophat, lim.tophat))
         base = float(np.median(sm[::4, ::4]))
     s_sm = mad(sm[::4, ::4]) or s
-    sm = sm - base
+    sm -= np.float32(base)
     m = sm > p.sigma * s_sm
     if star_mask is not None:
         m &= ~star_mask
@@ -412,7 +445,7 @@ def detect_frame(frame_lum, ref_lum, p: Params, sky=None, star_mask=None, noise=
         m &= sky
     if valid is not None:
         m &= valid
-    comps = _components(m, sm / s_sm, p, lim, stats)
+    comps = _components(m, sm, p, lim, stats, scale=s_sm)
     # merge dashed trails (aircraft flashing lights)
     used = [False] * len(comps)
     merged = []
@@ -429,44 +462,133 @@ def detect_frame(frame_lum, ref_lum, p: Params, sky=None, star_mask=None, noise=
     return merged, diff
 
 
+STAR_R_MIN, STAR_R_MAX = 3, 15     # px: dilation radius of the star mask (faint ... bright star, design D7)
+
+
+def star_radius(ratio):
+    """Mask radius (px) of a star whose peak is `ratio` times the mask level above the background."""
+    r = STAR_R_MIN + 2.0 * math.log2(max(float(ratio), 1.0))
+    return int(round(min(max(r, STAR_R_MIN), STAR_R_MAX)))
+
+
 def star_mask_from(ref_lum, level):
+    """
+    Bright stars of the reference, each dilated by a radius growing with its peak brightness
+    (r = clamp(3 + 2·log2(peak/level), 3, 15), design D7), so residues around bright stars are masked too.
+    One dilation pass per radius step: a star joins the growing mask when as many passes remain as its radius.
+    """
     from scipy import ndimage
     bg = np.median(ref_lum[::4, ::4])
     s = mad(ref_lum[::4, ::4]) or 1e-6
-    m = ref_lum > bg + level * s
-    return ndimage.binary_dilation(m, iterations=3)
+    thr = level * s
+    m = ref_lum > bg + thr
+    lab, n = ndimage.label(m)
+    if n == 0:
+        return m
+    peaks = np.asarray(ndimage.maximum(ref_lum, lab, index=np.arange(1, n + 1)), float) - bg
+    radius = np.zeros(n + 1, np.int16)
+    radius[1:] = [star_radius(pk / thr) for pk in peaks]
+    rad_px = radius[lab]                       # radius per mask pixel, 0 outside
+    out = np.zeros_like(m)
+    for r in range(STAR_R_MAX, 0, -1):
+        out |= rad_px == r
+        out = ndimage.binary_dilation(out) if out.any() else out
+    return out
 
 
-def classify(trails, shape, p: Params, wcs=None, border=0):
-    """Assign classes. trails: list of Trail (all images). border: px excluded at the image edge."""
+def classify(trails, shape, p: Params, wcs=None, border=0, fp=None):
+    """
+    Assign classes (order of design D9, change ssss-false-positive-filters). trails: list of Trail (all
+    images). border: px excluded at the image edge. fp: ssss.fp_filters.FilterParams (default values).
+    Measures missing on a trail (older states) skip their rule. A confirmed meteor (key M) keeps its class.
+    """
+    from ssss import fp_filters as F
+    fp = fp or F.FilterParams()
     H, W = shape
     mx, my = max(p.edge_margin * W, border + 5), max(p.edge_margin * H, border + 5)
 
     def at_edge(x, y):
         return x < mx or y < my or x > W - 1 - mx or y > H - 1 - my
+    static = F.static_frames(trails, fp.static_radius)
+    double = F.double_lines(trails, fp)
+    red_med = F.run_red_median(trails)
+    levels = {}
+    for t in trails:
+        if t.extra.get("bg_level") is not None:
+            levels.setdefault(t.frame, []).append(t.extra["bg_level"])
+    flevel = {f: float(np.median(v)) for f, v in levels.items()}
     by_frame = {}
-    for t in trails:
-        by_frame.setdefault(t.frame, []).append(t)
-    for t in trails:
+    for t, n in zip(trails, static):
+        t.extra["static_frames"] = n
+        if n < fp.static_min:                     # static artefacts are no neighbours
+            by_frame.setdefault(t.frame, []).append(t)
+    for i, t in enumerate(trails):
+        x = t.extra
+        n = x["static_frames"]
+        x["frame_level"] = flevel.get(t.frame)
+        if x.get("confirmed"):
+            continue
         e0, e1 = at_edge(t.x0, t.y0), at_edge(t.x1, t.y1)
         neighbours = [o for f in (t.frame - 1, t.frame + 1) for o in by_frame.get(f, [])
-                      if _collinear(_as_comp(t), _as_comp(o), 4.0, 25.0)]
+                      if F.continues_along_line(t, o, fp)]
         if not neighbours:
             # series with one missing frame in between (constant motion along the line)
             neighbours = [o for f in (t.frame - 2, t.frame + 2) for o in by_frame.get(f, [])
                           if _gap_series(t, o)]
-        if t.segments >= 3:
+        rs = x.get("red_share")
+        red = red_med is not None and rs is not None and rs >= red_med + fp.red_offset
+        strobe = x.get("peaks", 0) >= fp.strobe_min and (x.get("peak_cv") or math.inf) < fp.strobe_cv
+        con = x.get("contrast")
+        bright = x["frame_level"] is not None and x["frame_level"] >= fp.frame_level_max
+        t.note = ""
+        if n >= fp.static_min:
+            t.cls, t.note = "artefakt", f"gleiche Stelle in {n} Bildern"
+        elif con is not None and con < fp.contrast_min:
+            t.cls, t.note = "artefakt", "unscharf (Wolke/Dunst)"
+        elif (x.get("star_share") is not None and x.get("fill") is not None
+              and x["star_share"] >= fp.star_share and x["fill"] < fp.fill_max):
+            t.cls, t.note = "artefakt", "Sternreste"
+        elif t.segments >= 3:
             t.cls, t.note = "flugzeug", "gestrichelt (Blinklicht)"
-        elif t.extra.get("periodic"):
+        elif x.get("periodic"):
             t.cls, t.note = "flugzeug", "periodische Helligkeit (Blinklicht)"
+        elif i in double:
+            t.cls, t.note = "flugzeug", "Doppellinie"
+        elif red and (neighbours or strobe):
+            t.cls, t.note = "flugzeug", "rot + " + ("Nachbarbild" if neighbours else "Blinklicht")
         elif neighbours or (e0 and e1 and t.length > 0.3 * math.hypot(W, H)):
             t.cls, t.note = "satellit", "quer durchs Bild" if not neighbours else "auch im Nachbarbild"
-        elif not (e0 and e1):
+        elif not (e0 and e1) and not bright:
             t.cls = "meteor"
+        elif not (e0 and e1):
+            t.cls, t.note = "unsicher", "Bild aufgehellt"
         else:
             t.cls = "unsicher"
+        if t.cls not in ("flugzeug", "artefakt"):
+            if strobe:
+                t.note = (t.note + "; " if t.note else "") + "Blinklicht?"
+            if red:
+                t.note = (t.note + "; " if t.note else "") + "rot – Flugzeug?"
     assign_radiant(trails, p, wcs)
     return trails
+
+
+def trail_measures(cube, t, fp=None):
+    """
+    False-positive measures of one trail from its difference crop (change ssss-false-positive-filters):
+    cube (C, h, w) frame − reference, t in crop coordinates. Same function in detection and fp_eval.
+    -> dict for Trail.extra
+    """
+    from ssss import fp_filters as F
+    fp = fp or F.FilterParams()
+    lum = luminance(cube)
+    noise = mad(lum) or 1e-6
+    prof = trail_profile(lum, t)
+    n, cv = F.strobe_peaks(prof, noise)
+    con, side = F.line_contrast(lum, t, noise)
+    return dict(neg_ratio=F.neg_ratio(lum, t, fp.edge_sigma, noise), red_share=F.red_share(cube, t),
+                peaks=n, peak_cv=None if math.isinf(cv) else cv, fill=F.fill_factor(prof, noise),
+                contrast=con, side_sigma=side, bg_level=F.background_level(lum, t, noise))
 
 
 def assign_radiant(trails, p: Params, wcs, set_class=True, classes=("meteor", "unsicher")):
@@ -482,6 +604,7 @@ def assign_radiant(trails, p: Params, wcs, set_class=True, classes=("meteor", "u
         for t in trails:
             if t.cls not in classes:
                 continue
+            may_set_cls = set_class and not t.extra.get("confirmed")   # a confirmed meteor is the user's decision
             w = wcs_of(t.frame)
             if w is None:
                 continue
@@ -500,7 +623,7 @@ def assign_radiant(trails, p: Params, wcs, set_class=True, classes=("meteor", "u
             da, db = (math.degrees(math.acos(np.clip(x @ rv, -1, 1))) for x in (a, b))
             if dist <= p.radiant_tol and abs(da - db) > 0.5 * math.degrees(math.acos(np.clip(a @ b, -1, 1))):
                 t.shower = p.shower
-                if set_class:
+                if may_set_cls:
                     t.cls = "meteor"
             elif t.cls == "meteor":
                 t.shower = "sporadisch"
@@ -581,6 +704,7 @@ class Context:
     stars: np.ndarray
     ref_valid: np.ndarray
     stats: dict = field(default_factory=dict)
+    has_stars: bool = True      # reference has stars (False: median of unregistered frames, star_share skipped)
 
 
 def prepare(ref, p: Params, seq_path=None, fits_path=None, raw_path=None, log=print):
@@ -607,72 +731,136 @@ def prepare(ref, p: Params, seq_path=None, fits_path=None, raw_path=None, log=pr
     lim = limits(p)
     log("Grenzen: " + lim.describe())
     stars = star_mask_from(ref_lum, p.star_level)
-    return Context(p, lim, ref, ref_lum, stars, valid_mask(ref, 0))
+    return Context(p, lim, ref, ref_lum, stars, valid_mask(ref, 0), has_stars=bool(stars.any()))
 
 
 def detect_files(files, ctx: Context, sky=None, frames=None, names=None, crop_dir=None, log=print,
-                 progress=None, cancel=None, preview_dir=None, pool=None, ctx_dir=None):
+                 progress=None, cancel=None, preview_dir=None, pool=None, ctx_dir=None, budget=None, mem=None,
+                 patterns=None):
     """
     Detect trails in registered frames against ctx.ref (no classification).
+    patterns: optional dict, filled with the star pattern of every frame (frame number -> star_pattern).
     frames: frame numbers for the Trail objects (default 0..n-1) · names: file names to report
     crop_dir: if set, a difference crop per trail is stored there (Trail.extra["crop"]).
     preview_dir: if set, a downscaled preview of every frame with trails is stored there
     (Trail.extra["preview"], ["preview_scale"]).
     pool: optional process pool (ssss.parallel) – frames are then detected on several cores; ctx_dir is the
-    folder for the shared context arrays (default: a temporary folder).
+    folder for the shared context arrays (default: a temporary folder). With a pool, ctx.ref, ref_lum, stars
+    and ref_valid are memory-mapped from ctx_dir afterwards (call release_context before deleting ctx_dir).
+    budget: share of the free memory for the frames detected at once · mem: optional parallel.MemWatch.
     """
     frames = list(frames) if frames is not None else list(range(len(files)))
     names = [names[k] if names else os.path.basename(f) for k, f in enumerate(files)]
     if pool is not None and len(files) > 1:
         return _detect_files_pool(files, ctx, sky, frames, names, crop_dir, log, progress, cancel, preview_dir,
-                                  pool, ctx_dir)
+                                  pool, ctx_dir, budget, mem, patterns)
     trails = []
     for k, f in enumerate(files):
         if cancel is not None and cancel():
             break
         if progress:
             progress(f"Bild {k + 1}/{len(files)}", k / max(1, len(files)))
-        trails += detect_one(f, frames[k], names[k], ctx, sky, crop_dir, preview_dir, log)
+        trails += detect_one(f, frames[k], names[k], ctx, sky, crop_dir, preview_dir, log, patterns)
     return trails
 
 
-def _detect_files_pool(files, ctx, sky, frames, names, crop_dir, log, progress, cancel, preview_dir, pool, ctx_dir):
-    """detect_files on worker processes: one task per frame, results in frame order (same as sequential)."""
+def _detect_files_pool(files, ctx, sky, frames, names, crop_dir, log, progress, cancel, preview_dir, pool, ctx_dir,
+                       budget=None, mem=None, patterns=None):
+    """detect_files on worker processes: one task per frame, results in frame order (same as sequential).
+    At most as many frames run at once as fit into budget × free memory."""
     import tempfile
     import shutil
     from ssss import parallel as P
+    budget = P.DEFAULT_BUDGET if budget is None else budget
     own_dir = ctx_dir is None
     ctx_dir = ctx_dir or tempfile.mkdtemp(prefix="ssss_ctx_")
     try:
         desc = P.dump_context(ctx, sky, ctx_dir)
-        futs = [pool.submit(P.detect_task, desc, f, frames[k], names[k], crop_dir, preview_dir)
-                for k, f in enumerate(files)]
+        map_context(ctx, desc)                     # the main process reads the context from disk from now on
+        k, note = P.slots(pool, P.task_bytes("detect", ctx.ref.shape), budget)
+        if note:
+            log(f"  Erkennung: {note}")
+        jobs = [(desc, f, frames[i], names[i], crop_dir, preview_dir, patterns is not None)
+                for i, f in enumerate(files)]
+        gen = P.bounded(pool, P.detect_task, jobs, k)
         trails = []
-        for k, fu in enumerate(futs):
-            if cancel is not None and cancel():
-                for o in futs:
-                    o.cancel()
-                break
-            if progress:
-                progress(f"Bild {k + 1}/{len(files)}", k / max(1, len(files)))
-            try:
-                ts, lines, stats = fu.result()
-                for key, v in stats.items():
-                    ctx.stats[key] = ctx.stats.get(key, 0) + v
-            except Exception as e:  # noqa: BLE001 – worker failed (e.g. memory): detect this frame here
-                lines = [f"  {names[k]}: Worker-Fehler ({type(e).__name__}) – im Hauptprozess wiederholt"]
-                ts = detect_one(files[k], frames[k], names[k], ctx, sky, crop_dir, preview_dir, lines.append)
-            for line in lines:
-                log(line)
-            trails += ts
+        try:
+            for i, fu in enumerate(gen):
+                if cancel is not None and cancel():
+                    break
+                if progress:
+                    progress(f"Bild {i + 1}/{len(files)}", i / max(1, len(files)))
+                try:
+                    ts, lines, stats, peak, pat = fu.result()
+                    if patterns is not None and pat is not None:
+                        patterns[frames[i]] = pat
+                    for key, v in stats.items():
+                        ctx.stats[key] = ctx.stats.get(key, 0) + v
+                    if mem is not None:
+                        mem.worker(peak)
+                except Exception as e:  # noqa: BLE001 – worker failed (e.g. memory): detect this frame here
+                    lines = [f"  {names[i]}: Worker-Fehler ({type(e).__name__}) – im Hauptprozess wiederholt"]
+                    ts = detect_one(files[i], frames[i], names[i], ctx, sky, crop_dir, preview_dir, lines.append,
+                                    patterns)
+                if mem is not None:
+                    mem.sample()
+                for line in lines:
+                    log(line)
+                trails += ts
+        finally:
+            gen.close()                            # cancel: no further frames are submitted
         return trails
     finally:
         if own_dir:
+            release_context(ctx, keep=True)        # the caller still owns ctx: back into memory
             shutil.rmtree(ctx_dir, ignore_errors=True)
 
 
-def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_dir=None, log=print):
-    """Detect the trails of one frame file (see detect_files). -> list of Trail"""
+def map_context(ctx, desc):
+    """Replace the large arrays of ctx by read-only memory maps of the files written by parallel.dump_context."""
+    for key in ("ref", "ref_lum", "stars", "ref_valid"):
+        path = desc["paths"].get(key)
+        if path:
+            setattr(ctx, key, np.load(path, mmap_mode="r"))
+
+
+def release_context(ctx, keep=False):
+    """Drop memory-mapped context arrays (Windows cannot delete files that are still mapped).
+    keep=True loads them back into memory instead of dropping them."""
+    import gc
+    for key in ("ref", "ref_lum", "stars", "ref_valid"):
+        a = getattr(ctx, key, None)
+        if isinstance(a, np.memmap):
+            setattr(ctx, key, np.array(a) if keep else None)
+    gc.collect()
+
+
+PATTERN_BIN = 4           # star pattern: luminance binning
+PATTERN_STARS = 60        # star pattern: brightest stars kept
+
+
+def star_pattern(lum, time=""):
+    """
+    Star pattern of a frame for the setup check (ssss.solve_plan): brightest stars of the 4×4-binned luminance in
+    full-resolution pixels. -> dict(time, n, x, y)
+    """
+    from aaaa_common.stars import detect_stars
+    b = PATTERN_BIN
+    h, w = (lum.shape[0] // b) * b, (lum.shape[1] // b) * b
+    small = np.asarray(lum[:h, :w], np.float32).reshape(h // b, b, w // b, b).mean(axis=(1, 3))
+    try:
+        st = detect_stars(small, snr=8.0)
+        x, y, fl = np.asarray(st["x"], float), np.asarray(st["y"], float), np.asarray(st["flux"], float)
+    except Exception:  # noqa: BLE001 – no stars measurable (cloud, foreground)
+        x = y = fl = np.zeros(0)
+    o = np.argsort(fl)[::-1][:PATTERN_STARS]
+    return dict(time=time, n=int(len(x)), x=[round(float(v) * b + (b - 1) / 2, 1) for v in x[o]],
+                y=[round(float(v) * b + (b - 1) / 2, 1) for v in y[o]])
+
+
+def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_dir=None, log=print, patterns=None):
+    """Detect the trails of one frame file (see detect_files). patterns: optional dict, gets
+    patterns[frame] = star_pattern of the frame. -> list of Trail"""
     data, _h = read_fits(f)
     valid = valid_mask(data, 0) & ctx.ref_valid
     if not valid.all():
@@ -680,6 +868,8 @@ def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_di
     e = ctx.lim.erode                     # the outer image border itself never counts
     valid[:e], valid[-e:], valid[:, :e], valid[:, -e:] = False, False, False, False
     lum = luminance(data)
+    if patterns is not None:
+        patterns[frame] = star_pattern(lum, str(_h.get("DATE-OBS", "") or _h.get("DATE", "") or ""))
     groups, diff = detect_frame(lum, ctx.ref_lum, ctx.p, sky, ctx.stars, valid=valid,
                                 lim=ctx.lim, stats=ctx.stats)
     prev = None
@@ -701,8 +891,22 @@ def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_di
             t.extra["periodic"] = True
         if prev:
             t.extra["preview"], t.extra["preview_scale"] = prev
+        cube, cx0, cy0 = diff_crop(t, data, ctx.ref)
+        try:
+            tc = _shifted(t, cx0, cy0)
+            t.extra.update(trail_measures(cube, tc))
+            if ctx.has_stars and ctx.stars is not None:
+                from ssss import fp_filters as F
+                h, w = cube.shape[-2:]
+                ss = F.star_share(luminance(cube), tc, ctx.stars[cy0:cy0 + h, cx0:cx0 + w],
+                                  2.0 * ctx.p.fwhm if ctx.p.fwhm > 0 else 2.0)
+                if ss is not None:
+                    t.extra["star_share"] = ss
+        except (ValueError, IndexError):          # degenerate crop: rules for missing measures are skipped
+            pass
         if crop_dir:
-            t.extra["crop"] = save_trail_crop(t, data, ctx.ref, crop_dir, f"crop_f{frame:05d}_{j:03d}.fit")
+            t.extra["crop"] = save_trail_crop(t, data, ctx.ref, crop_dir, f"crop_f{frame:05d}_{j:03d}.fit",
+                                              cube=(cube, cx0, cy0))
         trails.append(t)
     if groups:
         log(f"  {name}: {len(groups)} Spur(en)")
@@ -715,38 +919,50 @@ def finish(trails, shape, p: Params, wcs=None):
     classify(trails, shape, p, wcs, border=limits(p).erode)
     for i, t in enumerate(trails, start=1):
         t.id = i
-        t.selected = t.cls == "meteor"
+        t.selected = t.cls == "meteor" or bool(t.extra.get("confirmed"))
     return trails
 
 
 def detect(files, ref=None, p: Params | None = None, sky=None, wcs=None, log=print, progress=None, seq_path=None,
-           preview_dir=None, workers=1, cancel=None):
+           preview_dir=None, workers=1, cancel=None, mem_budget=None):
     """
     files: registered images (FITS) · ref: reference image (C,H,W) or None (median)
     sky: bool mask (H, W) sky or None · wcs: astropy WCS in the same geometry
     seq_path: Siril .seq of the registration (star FWHM), optional
     preview_dir: folder for the full-frame previews of frames with trails, optional
     workers: worker processes (0 = auto, 1 = sequential)
+    mem_budget: share of the free memory for parallel work (default ssss.parallel.DEFAULT_BUDGET)
     -> (list of Trail, ref)
     """
+    import shutil
+    import tempfile
     from ssss import parallel as P
     p = p or Params()
-    n = P.worker_count(workers)
+    budget = P.DEFAULT_BUDGET if mem_budget is None else mem_budget
+    n = P.worker_count(workers, budget=budget)
     pool = P.make_pool(n, log) if n > 1 and len(files) > 1 else None
     if pool is not None:
         log(f"Kerne: {n} Worker-Prozesse")
+    mem = P.MemWatch()
+    ctx_dir = tempfile.mkdtemp(prefix="ssss_ctx_") if pool is not None else None
     try:
         if ref is None:
             log("Vergleichsbild: Median der Bilder …")
-            ref = median_reference(files, p.strip_rows, log, pool=pool)
+            ref = median_reference(files, p.strip_rows, log, pool=pool, budget=budget, mem=mem)
         ctx = prepare(ref, p, seq_path=seq_path, fits_path=files[0] if files else None, log=log)
+        shape = ctx.ref_lum.shape
         trails = detect_files(files, ctx, sky, log=log, progress=progress, preview_dir=preview_dir, pool=pool,
-                              cancel=cancel)
+                              cancel=cancel, ctx_dir=ctx_dir, budget=budget, mem=mem)
     finally:
         P.shutdown(pool)
+        if ctx_dir:
+            if "ctx" in locals():
+                release_context(ctx)
+            shutil.rmtree(ctx_dir, ignore_errors=True)
     if ctx.stats.get("width"):
         log(f"{ctx.stats['width']} Kandidaten wegen zu großer Breite verworfen")
-    finish(trails, ctx.ref_lum.shape, ctx.p, wcs)
+    log(mem.report())
+    finish(trails, shape, ctx.p, wcs)
     return trails, ref
 
 
@@ -803,13 +1019,21 @@ def _shifted(t: Trail, dx, dy):
     return replace(t, x0=t.x0 - dx, y0=t.y0 - dy, x1=t.x1 - dx, y1=t.y1 - dy, extra={})
 
 
-def save_trail_crop(t: Trail, data, ref, out_dir, name):
-    """Difference (frame − reference, all channels) around the trail as float32 FITS with its position."""
-    from astropy.io import fits
+def diff_crop(t: Trail, data, ref):
+    """Difference (frame − reference, all channels) around the trail. -> (cube, x offset, y offset)"""
     d3, r3 = as_cube(np.asarray(data, np.float32)), as_cube(np.asarray(ref, np.float32))
-    C, H, W = d3.shape
+    _C, H, W = d3.shape
     x0, y0, x1, y1 = _crop_box(t, H, W)
-    crop = d3[:, y0:y1, x0:x1] - r3[:, y0:y1, x0:x1]
+    return d3[:, y0:y1, x0:x1] - r3[:, y0:y1, x0:x1], x0, y0
+
+
+def save_trail_crop(t: Trail, data, ref, out_dir, name, cube=None):
+    """Difference (frame − reference, all channels) around the trail as float32 FITS with its position.
+    cube: result of diff_crop if already computed."""
+    from astropy.io import fits
+    crop, x0, y0 = cube if cube is not None else diff_crop(t, data, ref)
+    C = crop.shape[0]
+    H, W = as_cube(np.asarray(data)).shape[1:]
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, name)
     h = fits.Header()
@@ -988,10 +1212,23 @@ def save_csv(path, trails):
         w = csv.writer(fh, delimiter=";")
         keys = ["id", "frame", "file", "time", "cls", "shower", "selected", "x0", "y0", "x1", "y1", "length",
                 "width", "flux", "peak", "radiant_dist", "segments", "note"]
-        w.writerow(keys)
+        w.writerow(keys + ["bestaetigt"] + list(CSV_MEASURES))
         for t in trails:
             d = asdict(t)
-            w.writerow([f"{d[k]:.2f}" if isinstance(d[k], float) else d[k] for k in keys])
+            w.writerow([f"{d[k]:.2f}" if isinstance(d[k], float) else d[k] for k in keys]
+                       + [bool(t.extra.get("confirmed"))]
+                       + [_csv_val(t.extra.get(k)) for k in CSV_MEASURES])
+
+
+CSV_MEASURES = ("static_frames", "contrast", "frame_level", "neg_ratio", "red_share", "peaks", "fill",
+                "star_share")
+
+
+def _csv_val(v):
+    """Measure for the CSV: empty when missing (older runs)."""
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
+        return ""
+    return f"{v:.3f}" if isinstance(v, float) else v
 
 
 def cutout(files, ref, t: Trail, size=160):

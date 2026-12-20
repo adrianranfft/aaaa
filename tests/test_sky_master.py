@@ -148,14 +148,58 @@ def test_pick_reference_and_fill_by_time():
     assert np.allclose(a, b, atol=1e-6) and info[5]["derived_from"] == 4
 
 
-class SolveRunner(DryRunner):
-    """Fake Siril: convert writes FITS with DATE-OBS, platesolve + save writes the solved WCS of the frame."""
+def _crop_wcs(w, x0, y0, b, side=None):
+    """
+    WCS of a crop of the b×b-binned image as Siril returns it: a linear TAN fitted to the true mapping over
+    the crop, tangent point at the crop centre (exact for a TAN truth around the frame centre).
+    """
+    from astropy.coordinates import SkyCoord
+    from astropy.wcs.utils import fit_wcs_from_points
+    side = side or 10
+    g = np.linspace(0, side - 1, 9)
+    gx, gy = np.meshgrid(g, g)
+    gx, gy = gx.ravel(), gy.ravel()
+    fx, fy = S.crop_to_frame(gx, gy, x0, y0, b)
+    ra, dec = w.all_pix2world(fx, fy, 0)
+    cx, cy = S.crop_to_frame((side - 1) / 2.0, (side - 1) / 2.0, x0, y0, b)
+    pra, pdec = w.all_pix2world([float(cx)], [float(cy)], 0)
+    return fit_wcs_from_points((gx, gy), SkyCoord(ra, dec, unit="deg"),
+                               proj_point=SkyCoord(pra[0], pdec[0], unit="deg"), projection="TAN")
 
-    def __init__(self, truth, unsolvable=()):
+
+def _frame_truth(c3=None, shape=(H, W), ra=100.0, dec=60.0, scale=0.05, rot=20.0):
+    """True frame WCS: TAN (c3 None) or ZPN R = ψ + c3·ψ³ around the frame centre."""
+    c, s = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+    cd = np.array([[-scale * c, scale * s], [scale * s, scale * c]])
+    return S.frame_wcs((ra, dec), cd, shape, c3)
+
+
+def _px_err(w, truth, shape, frac=1.0):
+    """Largest pixel distance between two WCS over a grid of the frame (or its central share) through the sky."""
+    h, wd = shape
+    mx, my = (wd - 1) * (1 - frac) / 2, (h - 1) * (1 - frac) / 2
+    xs, ys = np.meshgrid(np.linspace(mx, wd - 1 - mx, 9), np.linspace(my, h - 1 - my, 7))
+    ra, dec = w.all_pix2world(xs.ravel(), ys.ravel(), 0)
+    u, v = truth.all_world2pix(ra, dec, 0)
+    return float(np.max(np.hypot(u - xs.ravel(), v - ys.ravel())))
+
+
+class SolveRunner(DryRunner):
+    """
+    Fake Siril: convert writes FITS with DATE-OBS (and extra header values), platesolve + save writes the
+    solved crop WCS. A scale hint more than 18 % off the true crop scale fails, as in Siril.
+    """
+
+    def __init__(self, truth, unsolvable=(), fail_tests=0, header=None):
         super().__init__(log=quiet)
-        self.truth, self.unsolvable = truth, set(unsolvable)
-        self.solves = 0
+        self.truth, self.unsolvable, self.fail_tests = truth, set(unsolvable), fail_tests
+        self.header = header or {}
+        self.solves = 0             # centre crops
+        self.tests = 0              # test crops
+        self.hints = []             # binned scale hint (″/px) of every centre solve, 0 = blind
         self.loaded = None
+        self.hint = 0.0
+        self.shape = (60, 80)
 
     def run(self, args, what=None):
         a0 = args[0]
@@ -170,40 +214,62 @@ class SolveRunner(DryRunner):
                     from astropy.io import fits
                     h = fits.Header()
                     h["DATE-OBS"] = f"2026-12-15T21:{k:02d}:00"
-                    write_fits(os.path.join(out, f"{args[1]}{i:05d}.fit"), np.full((3, 60, 80), 0.1, np.float32), h)
+                    for key, v in self.header.items():
+                        h[key] = v
+                    write_fits(os.path.join(out, f"{args[1]}{i:05d}.fit"),
+                               np.full((3,) + self.shape, 0.1, np.float32), h)
             return
         if a0 == "load":
             self.loaded = args[1].strip('"')
             return
         if a0 == "platesolve":
-            self.solves += 1
+            opts = dict(x.lstrip("-").split("=", 1) for x in args if "=" in x)
+            self.hint = 206.265 * float(opts["pixelsize"]) / float(opts["focal"]) if "focal" in opts else 0.0
+            if "_test" in os.path.basename(self.loaded):
+                self.tests += 1
+            else:
+                self.solves += 1
+                self.hints.append(self.hint)
             return
         if a0 == "save":
-            from astropy.io import fits
             data, h = read_fits(self.loaded)
             k = int(h["DATE-OBS"][14:16])
-            if k not in self.unsolvable:
-                h.update(self.truth(k).to_header())
+            test_fail = "_test" in os.path.basename(self.loaded) and self.fail_tests > 0
+            if test_fail:
+                self.fail_tests -= 1
+            if k not in self.unsolvable and not test_fail:
+                w = _crop_wcs(self.truth(k), h["AAAAX0"], h["AAAAY0"], h["AAAABIN"], data.shape[-1])
+                true_scale = S.scale_of(w.pixel_scale_matrix)
+                if not self.hint or abs(self.hint / true_scale - 1) <= 0.18:
+                    h.update(w.to_header())
             write_fits(args[1].strip('"') + ".fit", data, h)
             return
         super().run(args, what)
 
 
-def test_solver_cache_skip_and_originals(tmp_path):
-    raw = tmp_path / "raw"
+def _raw_files(tmp_path, n, name="raw"):
+    raw = tmp_path / name
     raw.mkdir()
     files = []
-    for k in range(6):
+    for k in range(n):
         f = raw / f"DSC_{k:04d}.NEF"
         f.write_bytes(b"raw%d" % k)
         files.append(str(f))
+    return raw, files
+
+
+def test_solver_cache_skip_and_originals(tmp_path):
+    from aaaa_common import lens_sidecar as LS
+    raw, files = _raw_files(tmp_path, 6)
     before = {f: (os.path.getsize(f), os.path.getmtime(f)) for f in files}
-    ref = _wcs()
+    ref = _frame_truth(None, (60, 80), ra=100.0, dec=80.0, scale=0.0125)   # tangent point = centre
     truth = lambda k: S.shifted_wcs(ref, 60 * k)  # noqa: E731
-    r = SolveRunner(truth, unsolvable={3})
+    r = SolveRunner(truth, unsolvable={3}, fail_tests=99)          # no c3 measurement: user projection
+    LS.set_user(str(raw), projection="rectilinear")
     sv = S.SkySolver(r, str(tmp_path / "sky"), quiet)
     info = sv.solve({1: files[1], 3: files[3]})
     assert r.solves == 2 and info[1]["solved"] and not info[3]["solved"]
+    assert info[1]["geometry"] == "user:rectilinear" and "RA---TAN" in info[1]["wcs"]
     sv = S.SkySolver(r, str(tmp_path / "sky"), quiet)                # new session: cache from disk
     info = sv.solve({1: files[1], 3: files[3], 5: files[5]})
     assert r.solves == 3                                          # only frame 5 solved
@@ -213,7 +279,7 @@ def test_solver_cache_skip_and_originals(tmp_path):
     assert np.allclose(got, exp, atol=1e-6)                       # unsolvable frame aligned by time
     img, rw = sv.reference_image(5, files[5])
     assert img is not None and os.path.isfile(tmp_path / "sky" / "sky_ref.fit")
-    assert np.allclose(rw.wcs.crval, truth(5).wcs.crval)
+    assert _px_err(rw, truth(5), (60, 80)) < 1e-4
     assert not (tmp_path / "sky" / "work").exists()
     assert {f: (os.path.getsize(f), os.path.getmtime(f)) for f in files} == before
     json.loads((tmp_path / "sky" / "wcs.json").read_text())
@@ -233,3 +299,184 @@ def test_radiant_distance_from_frame_wcs():
     M.finish([t, other], (H, W), M.Params(width_factor=3.0, shower="Geminiden"), {7: w})
     assert 0 <= t.radiant_dist < 0.5 and t.shower == "Geminiden"
     assert other.radiant_dist < 0                                 # frame without WCS: no assignment
+
+
+def test_crop_solution_maps_back_to_frame():
+    shape = (1200, 1600)
+    truth = _frame_truth(None, shape)
+    lum_b = np.zeros((shape[0] // 2, shape[1] // 2))
+    x0, y0, side = S.crop_box(lum_b.shape)
+    assert side == 200 and (x0, y0) == (300, 200)
+    crval, cd = S.centre_solution(_crop_wcs(truth, x0, y0, S.BIN, side), x0, y0, shape)
+    w = S.frame_wcs(crval, cd, shape)
+    xs, ys = [799.5, 959.5], [599.5, 719.5]                     # centre and 10 % off-centre
+    got = np.array(w.all_pix2world(xs, ys, 0))
+    exp = np.array(truth.all_pix2world(xs, ys, 0))
+    assert np.allclose(got, exp, atol=1e-6)
+    assert abs(S.scale_of(cd) - 180.0) < 1e-6
+
+
+def test_measure_c3_from_test_crop():
+    shape = (5520, 8288)                                         # Z7II full frame
+    lum_b = np.zeros((shape[0] // 2, shape[1] // 2))
+    box = S.crop_box(lum_b.shape)
+    tbox = S.crop_box(lum_b.shape, offset=S.OFFSET_FRAC)
+    for true_c3 in (0.0, -0.04, 0.13, 0.3):
+        truth = _frame_truth(true_c3, shape, scale=63.0 / 3600)
+        wc = _crop_wcs(truth, box[0], box[1], S.BIN, box[2])
+        c3 = S.measure_c3(wc, box, shape, _crop_wcs(truth, tbox[0], tbox[1], S.BIN, tbox[2]), tbox)
+        assert abs(c3 - true_c3) < 0.03, (true_c3, c3)
+        assert S.c3_label(c3) == ("rectilinear" if true_c3 >= 0.1 else "fisheye")
+        w = S.local_frame_wcs(wc, box, shape, c3)
+        assert _px_err(w, truth, shape, 0.6) < 15, (true_c3, _px_err(w, truth, shape, 0.6))   # 60 % of the frame
+
+
+def test_solver_measures_c3_and_records_lens_file(tmp_path):
+    from aaaa_common import lens_sidecar as LS
+    raw, files = _raw_files(tmp_path, 3)
+    shape = (60, 80)
+    truth = lambda k: S.shifted_wcs(_frame_truth(0.0, shape, scale=1.2), 60 * k)  # noqa: E731
+    r = SolveRunner(truth)
+    sv = S.SkySolver(r, str(tmp_path / "sky"), quiet)
+    info = sv.solve({0: files[0], 2: files[2]})
+    assert r.solves == 2 and r.tests == 1                         # one test crop per folder
+    assert "RA---ZPN" in info[0]["wcs"] and info[0]["geometry"].startswith("zpn:")
+    e = LS.effective(str(raw))
+    assert abs(e["c3"]) < 0.03 and e["projection"] == "fisheye" and e["projection_source"] == "measured"
+    assert abs(e["scale"] / (1.2 * 3600) - 1) < 0.03
+    assert _px_err(S.wcs_from_header_text(info[2]["wcs"]), truth(2), shape) < 0.5
+
+
+def test_user_projection_is_fallback(tmp_path):
+    from aaaa_common import lens_sidecar as LS
+    raw, files = _raw_files(tmp_path, 1)
+    LS.set_user(str(raw), projection="fisheye")
+    truth = lambda k: _frame_truth(0.0, (60, 80), scale=1.2)  # noqa: E731
+    r = SolveRunner(truth, fail_tests=99)
+    info = S.SkySolver(r, str(tmp_path / "sky"), quiet).solve({0: files[0]})
+    assert r.tests == 1 and info[0]["geometry"] == "user:fisheye"
+    w = S.wcs_from_header_text(info[0]["wcs"])
+    assert "ZPN" in w.wcs.ctype[0] and abs(dict(((i, m), v) for i, m, v in w.wcs.get_pv()).get((2, 3), 0.0)) < 1e-12
+
+
+def test_old_failures_are_retried(tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    f = raw / "DSC_0001.NEF"
+    f.write_bytes(b"x")
+    sv = S.SkySolver(DryRunner(log=quiet), str(tmp_path / "sky"), quiet)
+    key = os.path.abspath(str(f))
+    sv.cache[key] = dict(stamp=S._stamp(str(f)), wcs=None, solved=False)
+    assert sv._cached(str(f)) is None
+    sv.cache[key] = dict(stamp=S._stamp(str(f)), wcs="x", solved=True)          # old full-frame solve
+    assert sv._cached(str(f)) is None
+    sv.cache[key] = dict(stamp=S._stamp(str(f)), wcs=None, solved=False, method=2)
+    assert sv._cached(str(f)) is None
+    sv.cache[key] = dict(stamp=S._stamp(str(f)), wcs=None, solved=False, method=S.METHOD)
+    assert sv._cached(str(f)) is not None                                        # failed with this method
+
+
+def test_no_time_fill_across_camera_jump():
+    ref = _wcs(dec=20.0)
+    moved = _wcs(dec=32.0)
+    info = {0: dict(wcs=S.wcs_to_text(ref), time="2026-12-14T01:00:00", solved=True),
+            1: dict(wcs=None, time="2026-12-14T01:10:00", solved=False),
+            2: dict(wcs=S.wcs_to_text(S.shifted_wcs(moved, 1200)), time="2026-12-14T01:20:00", solved=True),
+            3: dict(wcs=None, time="2026-12-14T01:30:00", solved=False)}
+    w = S.fill_by_time(info)
+    assert w[1] is None and info[1]["jump"] == (0, 2)
+    assert w[3] is not None and info[3]["derived_from"] == 2   # after the jump, nearest frame on the same side
+    info[2]["wcs"] = S.wcs_to_text(S.shifted_wcs(ref, 1200))   # same pointing: filled as before
+    assert S.fill_by_time(info)[1] is not None
+
+
+def test_c3_found_later_rebuilds_earlier_frames(tmp_path):
+    raw, files = _raw_files(tmp_path, 3)
+    shape = (60, 80)
+    truth = lambda k: S.shifted_wcs(_frame_truth(0.0, shape, scale=1.2), 60 * k)  # noqa: E731
+    r = SolveRunner(truth, fail_tests=1)                         # first test crop fails
+    info = S.SkySolver(r, str(tmp_path / "sky"), quiet).solve({0: files[0], 2: files[2]})
+    assert r.solves == 2 and r.tests == 2
+    assert info[0]["geometry"].startswith("zpn:") and "RA---ZPN" in info[0]["wcs"]
+    assert _px_err(S.wcs_from_header_text(info[0]["wcs"]), truth(0), shape) < 0.5
+
+
+def test_hint_from_exif_first(tmp_path):
+    raw, files = _raw_files(tmp_path, 2)
+    truth = lambda k: _frame_truth(None, (60, 80), scale=63.0 / 3600)  # noqa: E731
+    r = SolveRunner(truth, fail_tests=99, header={"FOCALLEN": 14.0, "XPIXSZ": 4.34})
+    S.SkySolver(r, str(tmp_path / "sky"), quiet).solve({0: files[0], 1: files[1]})
+    assert r.solves == 2 and all(h > 0 for h in r.hints)          # no blind solve
+    assert abs(r.hints[0] / (2 * 206.265 * 4.34 / 14.0) - 1) < 0.01   # binned crop: twice the full scale
+
+
+def test_wrong_exif_hint_retried_blind_then_reused(tmp_path):
+    raw, files = _raw_files(tmp_path, 2)
+    truth = lambda k: _frame_truth(None, (60, 80), scale=63.0 / 3600)  # noqa: E731
+    r = SolveRunner(truth, fail_tests=99, header={"FOCALLEN": 20.0, "XPIXSZ": 4.34})   # EXIF 20 mm, true ~14
+    info = S.SkySolver(r, str(tmp_path / "sky"), quiet).solve({0: files[0], 1: files[1]})
+    assert info[0]["solved"] and info[1]["solved"]
+    assert len(r.hints) == 3 and r.hints[1] == 0.0                # frame 0: EXIF hint fails, blind retry
+    assert abs(r.hints[2] / (2 * 63.0) - 1) < 0.02               # frame 1: the measured scale
+
+
+def _fisheye_store(tmp_path, f=30.0):
+    from aaaa_common.lensmodel import LensModel
+    from aaaa_common.profiles import ProfileStore, Camera, Lens
+    st = ProfileStore(str(tmp_path / "profiles"))
+    st.equipment.cameras.append(Camera("z7", "Z7II", 80, 60, 4.34, exif_model="NIKON Z 7_2"))
+    st.equipment.lenses.append(Lens("tt11", "TTArtisan 11 mm", 11.0, "fisheye"))
+    st.save_equipment()
+    model = LensModel(width=80, height=60, f=f, cx=40.2, cy=29.1, k1=-0.04, projection="fisheye")
+    st.save_profile("z7", "tt11", "ohne", model, None, {})
+    return st, model
+
+
+def test_fisheye_profile_used(tmp_path, monkeypatch):
+    from aaaa_common import lens_sidecar as LS
+    from aaaa_common.lensmodel import rotvec_to_matrix, zpn_wcs
+    st, model = _fisheye_store(tmp_path)
+    raw, files = _raw_files(tmp_path, 2)
+    LS.set_user(str(raw), lens="tt11")
+    monkeypatch.setattr(S, "_camera_lens", lambda src: ("NIKON Z 7_2", ""))
+    R0 = rotvec_to_matrix([0.4, -0.9, 0.3])
+    truth = lambda k: S.shifted_wcs(zpn_wcs(model, R0)[0], 60 * k)  # noqa: E731
+    r = SolveRunner(truth)
+    logs = []
+    info = S.SkySolver(r, str(tmp_path / "sky"), logs.append, store_root=st.root).solve({0: files[0], 1: files[1]})
+    assert r.tests == 0 and info[1]["geometry"].startswith("profile:z7__tt11__ohne")
+    assert _px_err(S.wcs_from_header_text(info[1]["wcs"]), truth(1), (60, 80)) < 0.5
+    assert any("z7__tt11__ohne" in m for m in logs)
+
+
+def test_no_profile_without_lens(tmp_path, monkeypatch):
+    st, _model = _fisheye_store(tmp_path)
+    raw, files = _raw_files(tmp_path, 1)
+    monkeypatch.setattr(S, "_camera_lens", lambda src: ("NIKON Z 7_2", ""))       # EXIF lens empty
+    truth = lambda k: _frame_truth(0.0, (60, 80), scale=1.2)  # noqa: E731
+    r = SolveRunner(truth)
+    logs = []
+    info = S.SkySolver(r, str(tmp_path / "sky"), logs.append, store_root=st.root).solve({0: files[0]})
+    assert not info[0]["geometry"].startswith("profile:") and r.tests == 1
+    assert any("Kein DDDD-Objektivprofil" in m for m in logs)
+
+
+def test_profile_added_later_rebuilds_without_siril(tmp_path, monkeypatch):
+    from aaaa_common import lens_sidecar as LS
+    from aaaa_common.lensmodel import rotvec_to_matrix, zpn_wcs
+    raw, files = _raw_files(tmp_path, 1)
+    LS.set_user(str(raw), lens="tt11")
+    monkeypatch.setattr(S, "_camera_lens", lambda src: ("NIKON Z 7_2", ""))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    from aaaa_common.lensmodel import LensModel
+    model = LensModel(width=80, height=60, f=30.0, cx=40.2, cy=29.1, k1=-0.04, projection="fisheye")
+    truth = lambda k: zpn_wcs(model, rotvec_to_matrix([0.4, -0.9, 0.3]))[0]  # noqa: E731
+    r = SolveRunner(truth)
+    info = S.SkySolver(r, str(tmp_path / "sky"), quiet, store_root=str(empty)).solve({0: files[0]})
+    assert info[0]["geometry"].startswith("zpn:")
+    n = r.solves + r.tests
+    st, _m = _fisheye_store(tmp_path)
+    info = S.SkySolver(r, str(tmp_path / "sky"), quiet, store_root=st.root).solve({0: files[0]})
+    assert r.solves + r.tests == n and info[0]["geometry"].startswith("profile:")
+    assert _px_err(S.wcs_from_header_text(info[0]["wcs"]), truth(0), (60, 80)) < 0.5

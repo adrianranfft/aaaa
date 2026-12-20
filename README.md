@@ -21,7 +21,7 @@ AAAA/
   tttt/          star_beautifier
   tests/  specs/  openspec/  scripts/ (eigenständige Siril-Skripte .ssf)  archive/ (wcs2pto-Original, bis MMMM steht)
 ```
-Tool-Ordner importieren nur aus `aaaa_common/` und sich selbst; einzige Ausnahme: PPPP öffnet die Fenster von SSSS und DDDD.
+Tool-Ordner importieren nur aus `aaaa_common/` und sich selbst; einzige Ausnahme: PPPP öffnet das Fenster von DDDD.
 
 ## Installation
 1. Inhalt der ZIP in einen Ordner im Siril-Skriptverzeichnis kopieren, z. B. `Siril_Scripts/AAAA/`:
@@ -62,10 +62,11 @@ Einstellungen aus `siril-wfpppp` bzw. `siril-panelstack` werden beim ersten Star
 - **SPCC:** Bei der Kamera den „SPCC-Sensor“ und „SPCC-Sperrfilter“ eintragen, beim Filter den „SPCC-Filter“,
   jeweils genau wie in Sirils Listen (`spcc_list oscsensor`, `spcc_list osclpf`, `spcc_list oscfilter`).
   Schmalbandfilter sind dort als „Schmalband“ markiert und haben eine zugeordnete Farbe.
-- **SSSS (eigenes Tool):** liest ein PPPP-Panel oder einen Ordner mit registrierten FITS. Es findet Spuren,
-  ordnet sie als Meteor, Satellit oder Flugzeug ein und prüft den Radianten (z. B. Geminiden). Aus allen
-  ausgewählten Meteoren eines Panels entsteht ein Meteor-Master in registrierter Form, zusätzlich zugeschnitten
-  auf die Geometrie des Stacks.
+- **SSSS (eigenes Tool):** liest einen Ordner mit registrierten FITS oder einen Ordner mit RAW-Dateien (ganze
+  Meteor-Nächte in Batches). Es findet Spuren, ordnet sie als Meteor, Satellit oder Flugzeug ein und prüft den
+  Radianten (z. B. Geminiden). Aus den ausgewählten Meteoren entsteht ein Meteor-Master, unregistriert
+  (Kamerageometrie) oder registriert (Himmelsgeometrie). Jeder Lauf wird als SSSS-Projekt
+  (`meteors/ssss_project.json`) mit Einstellungen und Auswahl gespeichert und lässt sich wieder öffnen.
 
 ## Noch ungeprüft mit echten Daten (bitte beim ersten Lauf beobachten)
 - `register -disto=file` mit der selbst erzeugten `.wcs`, „bestes Bild“ (`-2pass` + `seqapplyreg`) mit `-disto`
@@ -80,6 +81,6 @@ Einstellungen aus `siril-wfpppp` bzw. `siril-panelstack` werden beim ersten Star
 ## Entwicklung
 Kern ohne Siril testbar: `python -m pytest tests` (24 Tests; `tests/test_layout.py` prüft die Ordnerregeln).
 Module: `project` (Modell, Schritte, Migration), `siril_cmds` (Befehle), `siril_adapter` (Ablauf), `imgops`
-(Autocrop, Farbfaktoren, Himmelsmaske, Kanäle), `pano` + `wcs2pto` (Hugin), `autoimport`, `meteors`,
+(Autocrop, Farbfaktoren, Himmelsmaske, Kanäle), `pano` + `wcs2pto` (Hugin), `autoimport`, `meteors`, `ssss/project`,
 `lensmodel`/`profile_fit`/`profiles` (Objektivprofile). Oberfläche: `app_pppp`, `app_background`, `app_import`,
 `app_ssss`, `app_profiles`, `ui_common`, `i18n`. Ordner siehe oben.

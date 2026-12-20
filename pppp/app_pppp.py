@@ -215,7 +215,6 @@ class PpppApp:
         lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
         U.tip(lcb, "Sprache wechseln: Die Oberfläche wird neu aufgebaut.")
         for txt, cmd, sty in (("DDDD …", self._open_profiles, "TButton"),
-                              ("SSSS …", self._open_meteors, "TButton"),
                               ("Automatischer Import …", self._auto_import, "TButton"),
                               ("Neues Projekt", self._new, "TButton"),
                               ("Öffnen …", self._open_dialog, "TButton"),
@@ -573,7 +572,7 @@ class PpppApp:
             U.tip(cbx, "Daten dieses Schritts werden gelöscht, sobald der folgende Schritt erfolgreich war. "
                        "Sie lassen sich jederzeit aus den Originalen neu erzeugen – ein Neustart ab einem "
                        "späteren Schritt rechnet sie dann aber erst neu. Für Panels, die du noch abstimmst, "
-                       "ausschalten. Das Meteor-Tool braucht die registrierten Bilder (300).")
+                       "ausschalten.")
             self.v_autodel[sid] = v
         ttk.Button(cl, text="Aufräumen …", style="Warn.TButton", command=self._cleanup).grid(
             row=3, column=0, sticky="w", pady=(8, 0))
@@ -1358,11 +1357,6 @@ class PpppApp:
             return
         from pppp.app_import import ImportDialog
         ImportDialog(self)
-
-    def _open_meteors(self):
-        from ssss.app_ssss import MeteorWindow
-        MeteorWindow(tk.Toplevel(self.root), self.siril, project=self.project if self.project.root else None,
-                     store=self.store)
 
     def _run_done(self, ok, res):
         self._set_running(False)

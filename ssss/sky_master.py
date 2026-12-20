@@ -18,26 +18,28 @@ from datetime import datetime
 
 import numpy as np
 
+from aaaa_common import lens_sidecar as LS
 from aaaa_common import siril_cmds as C
+from aaaa_common.crop_solve import (BIN, CROP_FRAC, OFFSET_FRAC, TEST_SCALE, bin_lum, crop_box,  # noqa: F401
+                                    crop_to_frame, frame_to_crop, centre_solution, frame_wcs, scale_of,
+                                    measure_c3, c3_label, local_frame_wcs, profile_frame_wcs, solve_crop,
+                                    solve_test_crop, wcs_from_header_text, wcs_to_text, _flipped, _unflip)
 from aaaa_common.imgops import read_fits, write_fits, as_cube, luminance
 
 SIDEREAL_DEG_PER_S = 360.0 / 86164.0905
 SEQ = "solve_"
+METHOD = 3              # cache records: centre-crop solve with stored crop solution
 
 
-# ----------------------------------------------------------------------------- WCS helpers
-
-def wcs_from_header_text(text):
-    from astropy.io import fits
-    from astropy.wcs import WCS
-    import warnings
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return WCS(fits.Header.fromstring(text, sep="\n"), naxis=2, relax=True)
-
-
-def wcs_to_text(wcs):
-    return wcs.to_header(relax=True).tostring(sep="\n")
+def _clean_wcs_header(hdr):
+    """Copy of a FITS header without WCS keywords."""
+    import re
+    h = hdr.copy()
+    pat = re.compile(r"^(CTYPE|CRVAL|CRPIX|CDELT|CUNIT|CROTA|CD\d_|PC\d_|[AB]P?_|PV\d_|LONPOLE|LATPOLE|RADESYS|"
+                     r"EQUINOX|WCSAXES|PLTSOLVD)")
+    for k in [k for k in h.keys() if pat.match(k)]:
+        del h[k]
+    return h
 
 
 def parse_time(s):
@@ -179,21 +181,44 @@ def pick_reference(info):
     return max(mid, key=lambda f: (solved[f].get("stars", 0), -abs(f - centre)))
 
 
-def fill_by_time(info):
-    """Frames without a solve get the time-shifted WCS of the nearest solved frame. -> {frame: WCS}"""
+JUMP_DEG = 2.0
+
+
+def _pointing(wcs, t):
+    """Camera pointing independent of the sky rotation: unit vector of (RA − sidereal angle, Dec) of the
+    reference pixel."""
+    ra, dec = wcs.all_pix2world([wcs.wcs.crpix[0] - 1], [wcs.wcs.crpix[1] - 1], 0)
+    ha = math.radians(float(ra[0]) - SIDEREAL_DEG_PER_S * (t - datetime(2000, 1, 1)).total_seconds())
+    d = math.radians(float(dec[0]))
+    return np.array([math.cos(d) * math.cos(ha), math.cos(d) * math.sin(ha), math.sin(d)])
+
+
+def fill_by_time(info, jump_deg=JUMP_DEG):
+    """Frames without a solve get the time-shifted WCS of the nearest solved frame. A frame between two solved
+    frames whose camera pointing differs by more than jump_deg (camera moved) gets none. -> {frame: WCS}"""
     out = {}
     solved = {f: d for f, d in info.items() if d.get("wcs") and d.get("solved", True)}
+    timed = sorted((parse_time(s.get("time")), g) for g, s in solved.items() if parse_time(s.get("time")))
     for f, d in info.items():
         if f in solved:
             out[f] = wcs_from_header_text(d["wcs"])
             continue
         t = parse_time(d.get("time"))
-        cands = [(abs((parse_time(s["time"]) - t).total_seconds()), g) for g, s in solved.items()
-                 if t and parse_time(s.get("time"))]
+        cands = [(abs((ts - t).total_seconds()), g) for ts, g in timed] if t else []
         if not cands:
             out[f] = None
             continue
-        dt_abs, g = min(cands)
+        before = [(ts, g) for ts, g in timed if ts <= t]
+        after = [(ts, g) for ts, g in timed if ts > t]
+        if before and after:
+            (tb, gb), (ta, ga) = before[-1], after[0]
+            vb = _pointing(wcs_from_header_text(solved[gb]["wcs"]), tb)
+            va = _pointing(wcs_from_header_text(solved[ga]["wcs"]), ta)
+            if math.degrees(math.acos(float(np.clip(vb @ va, -1, 1)))) > jump_deg:
+                out[f] = None
+                d["jump"] = (gb, ga)
+                continue
+        _dt_abs, g = min(cands)
         dt = (t - parse_time(solved[g]["time"])).total_seconds()
         out[f] = shifted_wcs(wcs_from_header_text(solved[g]["wcs"]), dt)
         d["derived_from"] = g
@@ -219,10 +244,32 @@ def _count_stars(data):
         return 0
 
 
-class SkySolver:
-    """Plate-solves frames through Siril with a per-frame cache in sky_dir/wcs.json."""
+def _camera_lens(src):
+    """EXIF camera model and lens name of a RAW (FITS: INSTRUME, no lens). -> (model, lens)"""
+    try:
+        if src.lower().endswith((".fit", ".fits", ".fts")):
+            from astropy.io import fits
+            return str(fits.getheader(src).get("INSTRUME", "")).strip(), ""
+        from aaaa_common.exif import read_exif
+        ex = read_exif(src)
+        return str(ex.get("model") or "").strip(), str(ex.get("lens") or "").strip()
+    except Exception:  # noqa: BLE001 – no EXIF reader, unreadable file
+        return "", ""
 
-    def __init__(self, runner, sky_dir, log=print, progress=None):
+
+class SkySolver:
+    """
+    Plate-solves frames through Siril with a per-frame cache in sky_dir/wcs.json.
+
+    Each frame: luminance binned 2×2, centre crop solved, the crop solution kept in the cache. The full-frame
+    WCS comes from the lens geometry of the image folder:
+      1. matching DDDD profile (exact ZPN of the profile),
+      2. measured radial coefficient c3 (ZPN R = ψ + c3·ψ³, measured once per folder with a test crop),
+      3. user projection of the lens file (fisheye: c3 = 0, normal: TAN), else TAN.
+    When the geometry of a folder changes, the WCS of solved frames is rebuilt from the crop solution.
+    """
+
+    def __init__(self, runner, sky_dir, log=print, progress=None, store_root=None):
         self.r = runner
         self.dir = sky_dir
         self.cache_path = os.path.join(sky_dir, "wcs.json")
@@ -234,6 +281,17 @@ class SkySolver:
                 self.cache = json.load(fh)
         except (OSError, ValueError):
             self.cache = {}
+        self.work = os.path.join(sky_dir, "work")
+        self.store_root = store_root
+        self._store = None
+        self._prof = {}            # folder -> profile dict or None
+        self._c3 = {}              # folder -> c3 measured in this run (also if the lens file is read-only)
+        self._tries = {}           # folder -> failed test crops
+        self._hint_ok = {}         # folder -> a frame was solved (no more blind retries)
+        self._blind = {}           # folder -> scale found by a blind retry
+        self._told = set()         # folders with the "no profile" note
+        self._recorded = set()     # folders whose measured scale is recorded
+        self._why = {}             # folder -> (camera, lens) without profile
 
     def _save(self):
         tmp = self.cache_path + ".tmp"
@@ -241,20 +299,128 @@ class SkySolver:
             json.dump(self.cache, fh)
         os.replace(tmp, self.cache_path)
 
+    # ------------------------------------------------------------------ lens geometry
+    def _profile(self, folder, src, shape):
+        """Matching DDDD profile of the folder (cached per run) or None."""
+        if folder in self._prof:
+            return self._prof[folder]
+        prof = None
+        try:
+            from aaaa_common.profiles import ProfileStore, default_store_root
+            if self._store is None:
+                root = self.store_root or default_store_root()
+                self._store = ProfileStore(root) if os.path.isdir(root) else False
+            if self._store:
+                model, lens = _camera_lens(src)
+                h, w = shape
+                prof = self._store.find(model, lens, LS.effective(folder)["lens"] or None, w, h)
+                if prof is None:
+                    self._why[folder] = (model or "?", LS.effective(folder)["lens"] or lens or "?")
+        except Exception as e:  # noqa: BLE001 – a broken profile store must not stop the solve
+            self.log(f"  DDDD-Profile nicht lesbar: {e}")
+        self._prof[folder] = prof
+        if prof:
+            self.log(f"  Objektivprofil (DDDD): {prof['id']} ({prof.get('created', '')})")
+        return prof
+
+    def _geometry(self, folder, src, shape):
+        """-> dict(key, kind 'profile' | 'zpn' | 'tan', model, c3, text)"""
+        prof = self._profile(folder, src, shape)
+        if prof:
+            from aaaa_common.lensmodel import LensModel
+            return dict(key=f"profile:{prof['id']}:{prof.get('created', '')}", kind="profile",
+                        model=LensModel.from_dict(prof["model"]), text=f"Profil {prof['id']}")
+        e = LS.effective(folder)
+        c3 = self._c3.get(folder, e["c3"])
+        if c3 is not None:
+            return dict(key=f"zpn:{c3:.4f}", kind="zpn", c3=c3, text=f"gemessen c3 = {c3:.3f}")
+        if e["projection_source"] == "user" and e["projection"] == "fisheye":
+            return dict(key="user:fisheye", kind="zpn", c3=0.0, text="Fisheye (Vorgabe)")
+        if e["projection_source"] == "user" and e["projection"] == "rectilinear":
+            return dict(key="user:rectilinear", kind="tan", text="normal (Vorgabe)")
+        return dict(key="tan", kind="tan", text="normal (angenommen)")
+
+    def _frame_wcs(self, geo, crop_wcs, box, shape):
+        if geo["kind"] == "profile":
+            w, err = profile_frame_wcs(geo["model"], crop_wcs, box, shape)
+            if err > 1.0:
+                self.log(f"    Profil-WCS weicht bis {err:.1f} px vom Profil ab")
+            return w
+        return local_frame_wcs(crop_wcs, box, shape, geo["c3"] if geo["kind"] == "zpn" else None)
+
     def _cached(self, src):
         d = self.cache.get(os.path.abspath(src))
-        return d if d and d.get("stamp") == _stamp(src) else None
+        if not d or d.get("stamp") != _stamp(src):
+            return None
+        if d.get("method") != METHOD:
+            return None                     # earlier method (full frame / no crop solution): solve again
+        if not d.get("solved"):
+            return d
+        geo = self._geometry(os.path.dirname(src), src, tuple(d["shape"]))
+        if geo["key"] != d.get("geometry"):  # geometry changed (profile added, c3 measured): rebuild, no Siril
+            w = self._frame_wcs(geo, wcs_from_header_text(d["crop_wcs"]), d["box"], tuple(d["shape"]))
+            d = dict(d, wcs=wcs_to_text(w), geometry=geo["key"])
+            self.cache[os.path.abspath(src)] = d
+            self._save()
+        return d
 
+    # ------------------------------------------------------------------ scale hint
+    def _hint(self, folder, src, hdr, shape):
+        """Scale hint (″/px, full resolution) and its source."""
+        if self._blind.get(folder):
+            return self._blind[folder], "gemessen (blind)"
+        prof = self._profile(folder, src, shape)
+        if prof and (prof.get("model") or {}).get("f"):
+            return 206264.806 / float(prof["model"]["f"]), "DDDD-Profil"
+        pix = _num(hdr.get("XPIXSZ"))
+        s, desc = LS.scale_for(folder, pix)
+        if s > 0:
+            return s, desc
+        focal = _num(hdr.get("FOCALLEN"))
+        if focal > 0 and pix > 0:
+            return 206.265 * pix / focal, f"EXIF {focal:g} mm"
+        return 0.0, ""
+
+    # ------------------------------------------------------------------ c3 measurement
+    def _measure_c3(self, folder, lum_b, wcs_crop, box, shape, tag, date_obs, scale):
+        e = LS.effective(folder)
+        if folder in self._c3 or e["c3"] is not None or self._tries.get(folder, 0) >= 2:
+            return
+        c3 = solve_test_crop(self.r, lum_b, wcs_crop, box, shape, self.work, tag, date_obs, scale, self.log)
+        if c3 is False or c3 is None:
+            self._tries[folder] = self._tries.get(folder, 0) + 1
+            if self._tries[folder] >= 2:
+                why = "nicht gelöst" if c3 is False else "unplausibel"
+                self.log(f"  Objektivform nicht messbar (Testausschnitt {why}) – "
+                         f"{self._geometry(folder, '', shape)['text']}")
+            return
+        self._c3[folder] = c3
+        label = c3_label(c3)
+        self.log(f"  Objektivform gemessen: c3 = {c3:.3f} ({'normal' if label == 'rectilinear' else 'Fisheye'})")
+        try:
+            LS.record_measured(folder, projection=label, c3=c3, source="Testausschnitt")
+        except OSError as ex:
+            self.log(f"  Objektivdatei nicht geschrieben: {ex}")
+
+    def _note_no_profile(self, folder):
+        if folder in self._told:
+            return
+        self._told.add(folder)
+        cam, lens = self._why.get(folder, ("?", "?"))
+        self.log(f"  Kein DDDD-Objektivprofil für {cam} / {lens} – Bildränder nur genähert. "
+                 "Für genaue Ränder in DDDD ein Profil messen.")
+
+    # ------------------------------------------------------------------ solving
     def solve(self, sources, keep=None):
         """
         sources: {frame: path (RAW or FITS)}. keep: frame whose solved image is kept as sky_ref.fit.
         -> {frame: dict(wcs text or None, stars, time, solved)}; only uncached frames are solved.
         """
-        from aaaa_common.siril_adapter import Cancelled, find_output
+        from aaaa_common.siril_adapter import Cancelled
         todo = {f: s for f, s in sources.items() if self._cached(s) is None}
         if todo:
             self.log(f"Plate-Solve: {len(todo)} Bild(er), {len(sources) - len(todo)} aus dem Speicher")
-        work = os.path.join(self.dir, "work")
+        work = self.work = os.path.join(self.dir, "work")
         shutil.rmtree(work, ignore_errors=True)
         in_dir, conv = os.path.join(work, "in"), os.path.join(work, "conv")
         os.makedirs(in_dir)
@@ -278,43 +444,68 @@ class SkySolver:
             for k, (f, path) in enumerate(sorted(conv_of.items())):
                 self.progress(f"Plate-Solve {k + 1}/{len(conv_of)}", k / max(1, len(conv_of)))
                 src = todo[f]
-                rec = dict(stamp=_stamp(src), wcs=None, stars=0, time="", solved=False)
                 try:
-                    data, hdr = read_fits(path)
-                    rec["time"] = str(hdr.get("DATE-OBS", "") or "")
-                    rec["stars"] = _count_stars(data)
-                    focal, pix = hdr.get("FOCALLEN"), hdr.get("XPIXSZ")
-                    out = os.path.join(work, f"solved_{f:05d}")
-                    self.r.run(C.load(path))
-                    self.r.run(C.platesolve_blind(order=3, focal_mm=focal, pixel_um=pix),
-                               f"{os.path.basename(src)} gelöst")
-                    self.r.run(C.save(out))
-                    sp = find_output(out)
-                    if sp and os.path.getsize(sp) > 0:
-                        _d, sh = read_fits(sp)
-                        if "CRVAL1" in sh and "CTYPE1" in sh:
-                            from astropy.wcs import WCS
-                            import warnings
-                            with warnings.catch_warnings():
-                                warnings.simplefilter("ignore")
-                                rec["wcs"] = wcs_to_text(WCS(sh, naxis=2, relax=True))
-                            rec["solved"] = True
-                            if f == keep:
-                                shutil.copyfile(sp, os.path.join(self.dir, "sky_ref.fit"))
+                    self._solve_one(f, src, path, keep)
                 except Cancelled:
                     raise
                 except Exception as e:  # noqa: BLE001 – one unsolvable frame does not stop the others
                     self.log(f"  {os.path.basename(src)}: nicht gelöst ({e})")
-                if not rec["solved"]:
-                    self.log(f"  {os.path.basename(src)}: kein Plate-Solve")
-                self.cache[os.path.abspath(src)] = rec
-                self._save()
+                    self.cache[os.path.abspath(src)] = dict(stamp=_stamp(src), wcs=None, stars=0, time="",
+                                                            solved=False, method=METHOD)
+                    self._save()
         finally:
             shutil.rmtree(work, ignore_errors=True)
         return {f: self._cached(s) for f, s in sources.items()}
 
+    def _solve_one(self, f, src, path, keep):
+        folder = os.path.dirname(src)
+        rec = dict(stamp=_stamp(src), wcs=None, stars=0, time="", solved=False, method=METHOD)
+        self.cache[os.path.abspath(src)] = rec
+        data, hdr = read_fits(path)
+        rec["time"] = str(hdr.get("DATE-OBS", "") or "")
+        rec["stars"] = _count_stars(data)
+        shape = tuple(data.shape[-2:])
+        lum_b = bin_lum(data)
+        tag = f"{f:05d}"
+        box = crop_box(lum_b.shape)
+        hint, hsrc = self._hint(folder, src, hdr, shape)
+        wc = solve_crop(self.r, lum_b, box, self.work, tag, rec["time"], hint, self.log)
+        if wc is None and hint and not self._hint_ok.get(folder):
+            self.log(f"    Maßstab {hint:.1f}″/px ({hsrc}) passt nicht – ohne Vorgabe erneut versucht")
+            wc = solve_crop(self.r, lum_b, box, self.work, tag + "b", rec["time"], 0.0, self.log)
+            if wc is not None:
+                self._blind[folder] = scale_of(centre_solution(wc, box[0], box[1], shape)[1])
+        if wc is None:
+            self.log(f"  {os.path.basename(src)}: kein Plate-Solve")
+            self._save()
+            return
+        self._hint_ok[folder] = True         # the folder's scale is known now: no more blind retries
+        crval, cd = centre_solution(wc, box[0], box[1], shape)
+        if folder not in self._recorded:
+            try:
+                LS.record_measured(folder, scale=scale_of(cd), source=os.path.basename(src))
+                self._recorded.add(folder)
+            except OSError as e:
+                self.log(f"  Objektivdatei nicht geschrieben: {e}")
+        geo = self._geometry(folder, src, shape)
+        if geo["kind"] != "profile":
+            self._measure_c3(folder, lum_b, wc, box, shape, tag, rec["time"], scale_of(cd))
+            geo = self._geometry(folder, src, shape)
+            self._note_no_profile(folder)
+        wcs = self._frame_wcs(geo, wc, box, shape)
+        rec.update(wcs=wcs_to_text(wcs), solved=True, crop_wcs=wcs_to_text(wc), box=list(box), shape=list(shape),
+                   geometry=geo["key"])
+        self.log(f"  {os.path.basename(src)} gelöst: Mitte RA {crval[0]:.2f}°, Dec {crval[1]:.2f}°, "
+                 f"{scale_of(cd):.1f}″/px – {geo['text']}")
+        if f == keep:
+            hh = _clean_wcs_header(hdr)
+            hh.update(wcs.to_header(relax=True))
+            write_fits(os.path.join(self.dir, "sky_ref.fit"), data, hh)
+        self._save()
+
     def reference_image(self, frame, src):
-        """Solved image of the reference frame (sky_ref.fit, created by solving it again if missing)."""
+        """Solved image of the reference frame (sky_ref.fit, created by solving it again if missing). The WCS
+        comes from the cache record, so a later geometry change applies to the reference too."""
         p = os.path.join(self.dir, "sky_ref.fit")
         meta = os.path.join(self.dir, "sky_ref.json")
         try:
@@ -332,11 +523,21 @@ class SkySolver:
             with open(meta, "w", encoding="utf-8") as fh:
                 json.dump(dict(source=os.path.abspath(src), stamp=_stamp(src)), fh)
         data, hdr = read_fits(p)
+        rec = self._cached(src)
+        if rec and rec.get("wcs"):
+            return data, wcs_from_header_text(rec["wcs"])
         from astropy.wcs import WCS
         import warnings
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             return data, WCS(hdr, naxis=2, relax=True)
+
+
+def _num(v):
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _link(src, dst):
@@ -347,23 +548,49 @@ def _link(src, dst):
 
 
 def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress=None, ref_frame=None,
-               ref_source=None):
+               ref_source=None, plan=None, store_root=None):
     """
     Whole registered-master flow: solve the hit frames (cached), choose the reference (or use ref_frame /
     ref_source), fill unsolved frames by sidereal time shift, warp and combine.
+    plan: None / dict(mode="hits") = solve the hit frames only; dict(mode="anchors" | "all", sources={frame: path}
+    of all frames, patterns={frame: star pattern}) = ssss.solve_plan over the whole night, the hit frames take
+    their WCS from it (sky/frames.json).
     -> (out_path, info dict per frame, skipped trails, reference frame)
     """
     sel_frames = sorted({t.frame for t in trails if t.selected and t.extra.get("crop")})
     if not sel_frames:
         raise RuntimeError("Keine ausgewählten Spuren mit Ausschnitt")
-    solver = SkySolver(runner, os.path.join(out_dir, "sky"), log, progress)
-    sources = {f: source_of(f) for f in sel_frames if source_of(f)}
-    info = solver.solve(sources)
+    solver = SkySolver(runner, os.path.join(out_dir, "sky"), log, progress, store_root=store_root)
+    frames_json = os.path.join(out_dir, "sky", "frames.json")
+    mode = (plan or {}).get("mode", "hits")
     times = {t.frame: t.time for t in trails}
-    for f, d in info.items():
-        if d is not None and not d.get("time"):
-            d["time"] = times.get(f, "")
-    info = {f: d for f, d in info.items() if d is not None}
+    if mode in ("anchors", "all") and plan.get("sources"):
+        from ssss import solve_plan as SP
+        srcs = dict(plan["sources"])
+        res = SP.run_plan(solver, srcs, SP.frame_times(srcs, plan.get("patterns")), plan.get("patterns"), mode,
+                          frames_json, log, progress)
+        rest = [f for f in sel_frames if f not in res or (res[f]["time"] == "" and not res[f]["solved"])]
+        if rest:                                   # hit frames without time: solved directly
+            for f, d in solver.solve({f: source_of(f) for f in rest if source_of(f)}).items():
+                if d is not None:
+                    res[f] = dict(time=d.get("time", ""), solved=bool(d.get("solved")), wcs=d.get("wcs"), setup=None)
+        info = {}
+        for f, d in res.items():
+            rec = solver._cached(srcs[f]) if f in srcs else None
+            info[f] = dict(wcs=d["wcs"], solved=d["solved"], time=d["time"] or times.get(f, ""),
+                           stars=(rec or {}).get("stars", 0), derived_from=d.get("from"))
+        wcs = {f: (wcs_from_header_text(info[f]["wcs"]) if f in info and info[f]["wcs"] else None)
+               for f in sel_frames}
+    else:
+        if os.path.isfile(frames_json):            # a plan of an earlier run would mix with this one
+            os.remove(frames_json)
+        sources = {f: source_of(f) for f in sel_frames if source_of(f)}
+        info = solver.solve(sources)
+        for f, d in info.items():
+            if d is not None and not d.get("time"):
+                d["time"] = times.get(f, "")
+        info = {f: d for f, d in info.items() if d is not None}
+        wcs = None
     if ref_source:
         ref_frame = ref_frame if ref_frame is not None else -1
         rsrc = ref_source
@@ -372,15 +599,23 @@ def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress
             ref_frame = pick_reference(info)
         if ref_frame is None:
             raise RuntimeError("Kein Trefferbild ließ sich lösen – registrierter Master nicht möglich")
-        rsrc = source_of(ref_frame)
+        rsrc = source_of(ref_frame) or (plan or {}).get("sources", {}).get(ref_frame)
     log(f"Referenzbild: {os.path.basename(rsrc)}")
     ref_img, ref_wcs = solver.reference_image(ref_frame, rsrc)
     if ref_img is None:
         raise RuntimeError(f"Referenzbild {os.path.basename(rsrc)} ließ sich nicht lösen")
-    wcs = fill_by_time(info)
-    for f, d in sorted(info.items()):
-        if not d.get("solved") and wcs.get(f) is not None:
-            log(f"  Bild {f + 1}: über die Zeit vom gelösten Bild {d['derived_from'] + 1} ausgerichtet")
+    if wcs is None:
+        wcs = fill_by_time(info)
+        for f, d in sorted(info.items()):
+            if not d.get("solved") and wcs.get(f) is not None:
+                log(f"  Bild {f + 1}: über die Zeit vom gelösten Bild {d['derived_from'] + 1} ausgerichtet")
+            elif d.get("jump"):
+                log(f"  Bild {f + 1}: nicht ausgerichtet – Kamera zwischen Bild {d['jump'][0] + 1} und "
+                    f"{d['jump'][1] + 1} verstellt")
+    else:
+        for f in sel_frames:
+            if wcs.get(f) is None:
+                log(f"  Bild {f + 1}: keine Lösung für seine Aufstellung – nicht ausgerichtet")
     out, skipped = build_sky_master(trails, lambda f: wcs.get(f), ref_img, ref_wcs, out_path, log=log)
     for t in skipped:
         log(f"  übersprungen: {t.file} (Spur #{t.id}) – nicht ausrichtbar")
@@ -389,6 +624,15 @@ def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress
 
 def frame_wcs_map(out_dir, source_of, frames, times=None):
     """WCS per frame from the solve cache (with time fill) for the radiant assignment. -> {frame: WCS}"""
+    pj = os.path.join(out_dir, "sky", "frames.json")
+    if os.path.isfile(pj):                         # solve plan over the whole night
+        try:
+            with open(pj, encoding="utf-8") as fh:
+                plan = json.load(fh)
+            return {f: wcs_from_header_text(plan[str(f)]["wcs"]) for f in frames
+                    if (plan.get(str(f)) or {}).get("wcs")}
+        except (OSError, ValueError, KeyError):
+            pass
     p = os.path.join(out_dir, "sky", "wcs.json")
     try:
         with open(p, encoding="utf-8") as fh:

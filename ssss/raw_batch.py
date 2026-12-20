@@ -109,12 +109,18 @@ def read_conversion(conv_dir, seq=SEQ):
 
 class BatchRun:
     def __init__(self, runner, folder, out_dir, p: M.Params | None = None, size=40, overlap=4,
-                 ref_index=None, log=print, progress=None, files=None, register=False, workers=1, prefetch=False):
+                 ref_index=None, log=print, progress=None, files=None, register=False, workers=1, prefetch=False,
+                 mem_budget=None):
         """register=False (fixed tripod, default): frames stay in camera geometry, the batch median removes the
         moving stars and keeps the foreground. register=True: registration on one common reference frame.
         workers: processes for median/FWHM/detection (0 = auto, 1 = sequential). prefetch: Siril converts the
         next batch while the current one is detected (two batch folders on disk at a time).
-        Neither changes the results, so neither is part of the run fingerprint."""
+        mem_budget: share of the free memory for parallel work (default ssss.parallel.DEFAULT_BUDGET); each phase
+        runs only as many tasks at once as fit.
+        None of these changes the results, so none is part of the run fingerprint."""
+        from ssss import parallel as P
+        self.mem_budget = P.DEFAULT_BUDGET if mem_budget is None else float(mem_budget)
+        self.mem = P.MemWatch()
         self.r = runner
         self.workers = int(workers)
         self.prefetch = bool(prefetch)
@@ -271,9 +277,10 @@ class BatchRun:
                  + (f"registriert auf {os.path.basename(files[self.ref_index])}" if self.register
                     else "ohne Registrierung (festes Stativ)"))
         from ssss import parallel as P
-        n = P.worker_count(self.workers)
+        n = P.worker_count(self.workers, budget=self.mem_budget)
         self.pool = P.make_pool(n, self.log) if n > 1 else None
         self.log(f"Kerne: {n if self.pool is not None else 1} Worker-Prozess(e)"
+                 + (f", Speicherbudget {round(self.mem_budget * 100)} % des freien RAM" if self.pool is not None else "")
                  + (", nächster Batch wird vorab konvertiert" if self.prefetch else ""))
         todo = [b for b in batches if self.state["batches"].get(str(b["index"]), {}).get("status") != "done"]
         for b in batches:
@@ -323,6 +330,14 @@ class BatchRun:
             fw = [v["fwhm"] for v in self.state["batches"].values() if v.get("fwhm")]
             p = replace(self.p, fwhm=self.p.fwhm or (float(np.median(fw)) if fw else 0.0))
             M.finish(out, tuple(self.state["shape"]), p, wcs)
+        return out
+
+    def patterns(self):
+        """Star patterns of all detected frames (ssss.solve_plan). -> {frame: dict(time, n, x, y)}"""
+        out = {}
+        for v in (self.state or {}).get("batches", {}).values():
+            for k, pat in (v.get("patterns") or {}).items():
+                out[int(k)] = pat
         return out
 
     def _bdir(self, b):
@@ -414,7 +429,9 @@ class BatchRun:
     def _detect_converted(self, b, cv, nb):
         files, frames, conv, ref_raw, bdir = self.files, cv["frames"], cv["conv"], cv["ref_raw"], cv["bdir"]
         pool = self.pool
-        ref = M.median_reference([p for _g, p in frames], self.p.strip_rows, self.log, pool=pool)
+        self.mem.sample()
+        ref = M.median_reference([p for _g, p in frames], self.p.strip_rows, self.log, pool=pool,
+                                 budget=self.mem_budget, mem=self.mem)
         p = self.p
         if not self.register and p.fwhm <= 0:
             # the median of unregistered frames has no stars: median FWHM of three single frames
@@ -422,17 +439,30 @@ class BatchRun:
             import numpy as np
             from ssss import parallel as P
             picks = [frames[k][1] for k in sorted({0, len(frames) // 2, len(frames) - 1})]
-            vals = list(pool.map(P.fwhm_task, picks)) if pool is not None else [P.fwhm_task(x) for x in picks]
+            if pool is not None:
+                k, note = P.slots(pool, P.task_bytes("fwhm", ref.shape), self.mem_budget)
+                if note:
+                    self.log(f"  FWHM: {note}")
+                vals = []
+                for fu in P.bounded(pool, P.fwhm_task, [(x,) for x in picks], k):
+                    v, peak = fu.result()
+                    vals.append(v)
+                    self.mem.worker(peak)
+                    self.mem.sample()
+            else:
+                vals = [P.fwhm(x) for x in picks]
             vals = [v for v in vals if v > 0]
             p = replace(p, fwhm=float(np.median(vals)) if vals else 0.0)
             self.log(f"Stern-FWHM: {p.fwhm:.2f} px (Median aus {len(vals)} Einzelbildern)")
         ctx = M.prepare(ref, p, seq_path=os.path.join(conv, f"{SEQ}.seq") if self.register else None,
                         fits_path=frames[0][1], raw_path=ref_raw, log=self.log)
         own = [(g, p) for g, p in frames if b["own"][0] <= g < b["own"][1]]
+        self._patterns = {}
         trails = M.detect_files([p for _g, p in own], ctx, frames=[g for g, _p in own],
                                 names=[os.path.basename(files[g]) for g, _p in own], crop_dir=self.crop_dir,
                                 log=self.log, cancel=self.r.cancel.is_set, preview_dir=self.preview_dir,
-                                pool=pool, ctx_dir=os.path.join(bdir, "ctx"))
+                                pool=pool, ctx_dir=os.path.join(bdir, "ctx"), budget=self.mem_budget, mem=self.mem,
+                                patterns=self._patterns)
         if self.r.cancel.is_set():
             raise Cancelled()
         return trails, ctx, frames, bdir
@@ -446,12 +476,15 @@ class BatchRun:
                 if t.extra.get(key):
                     t.extra[key] = os.path.basename(t.extra[key])
         self.state["shape"] = list(ctx.ref_lum.shape)
+        M.release_context(ctx)                     # memory-mapped context files must be closed before rmtree
         self.state["batches"][str(b["index"])] = dict(
             status="done", trails=[asdict(t) for t in trails], fwhm=ctx.p.fwhm, scale=ctx.p.scale,
-            registered=len(frames), owned=b["own"][1] - b["own"][0])
+            registered=len(frames), owned=b["own"][1] - b["own"][0],
+            patterns={str(k): v for k, v in (getattr(self, "_patterns", None) or {}).items()})
         self._save()
         shutil.rmtree(bdir, ignore_errors=True)
         self.log(f"Batch {b['index'] + 1}/{nb}: {len(trails)} Spur(en), Zwischendateien gelöscht")
+        self.log("  " + self.mem.report())
 
     def cleanup(self):
         """Delete the whole work folder (state, crops)."""
