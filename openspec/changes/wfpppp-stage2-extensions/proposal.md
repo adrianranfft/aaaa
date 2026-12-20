@@ -22,5 +22,5 @@ After Stage 1 works with real data, WFPPPP should improve noise and star quality
 ## Impact
 
 - Code: `stars`, `imgops`, `pano`, `siril_cmds`, `app_*`; `StarBeautifier.py`.
-- Depends on: `wfpppp-export-hugin`, `wfpppp-first-real-run`.
+- Depends on: `wfpppp-export-hugin`, `real-data-verification`.
 - Source: `specs/WFPPPP-Anforderungen.md` sections 3.11, 4, 7.

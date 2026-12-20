@@ -18,5 +18,5 @@ Siril's `-disto` (SIP on TAN) cannot represent fisheye lenses (e.g. TTArtisan 11
 ## Impact
 
 - Code: `lensmodel`, `profile_fit`, `imgops`, `siril_cmds`, `pano`.
-- Depends on: `wfpppp-lensprofiles`, `wfpppp-first-real-run` (fallback undistortion path).
+- Depends on: `wfpppp-lensprofiles`, `real-data-verification` (fallback undistortion path).
 - Source: `specs/WFPPPP-Anforderungen.md` section 7.

@@ -20,4 +20,4 @@ Two hand-made Siril scripts in `archive/` predate PPPP: `OSC_Lights_Disto_Solve.
 
 - Files: `archive/OSC_Lights_Disto_Solve.ssf`, `archive/OSC_Preprocessing_WithoutDBF_Disto.ssf`.
 - Possibly PPPP: `siril_cmds`, registration/stack/solve parameters.
-- Related: `rename-tools-pppp-ssss` (where the scripts end up), `wfpppp-first-real-run` (Siril option behavior).
+- Related: `rename-tools-pppp-ssss` (where the scripts end up), `real-data-verification` (Siril option behavior).

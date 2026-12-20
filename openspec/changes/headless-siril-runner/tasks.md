@@ -15,5 +15,5 @@
 
 ## 4. First real run
 
-- [ ] 4.1 Run RGB - Panel 1 as far as prerequisites allow; record outcomes (including failures) in `wfpppp-first-real-run/tasks.md`
+- [ ] 4.1 Run RGB - Panel 1 as far as prerequisites allow; record outcomes (including failures) in `real-data-verification/tasks.md`
 - [ ] 4.2 Confirm the input folder is unchanged

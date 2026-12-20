@@ -1,7 +1,7 @@
 ## 1. Model
 
-- [ ] 1.1 Fisheye lens model and fit
-- [ ] 1.2 Quality metrics and status in overview
+- [ ] 1.1 Fisheye lens model and fit – moved to `dddd-fisheye-profiles`
+- [ ] 1.2 Quality metrics and status in overview – moved to `dddd-fisheye-profiles`
 
 ## 2. Pipeline
 

@@ -6,7 +6,7 @@ Both scripts target Siril ≥ 1.4 and follow the same idea: convert, debayer, so
 
 **Goals:** a trustworthy comparison; no loss of proven settings; a clear decision per script.
 
-**Non-Goals:** rewriting PPPP; running real data (see `wfpppp-first-real-run`).
+**Non-Goals:** rewriting PPPP; running real data (see `real-data-verification`).
 
 ## Comparison (to be completed and verified)
 
@@ -37,7 +37,7 @@ Decided by the user on 2026-12-10 (see `resolve-open-questions`):
 - **The Lights Solver uses the stored lens profile** (decision #2): `register -disto=file` with the `.wcs` measured by DDDD; blind-solving the first frame is only the fallback when no profile exists.
 - **Not tools in the sense of the naming rule** (decision #15): the four-identical-letters rule applies to Python tools with their own code and UI; Siril `.ssf` scripts keep descriptive file names.
 - **`-nocrop` and `-rgb_equal`** are already the PPPP defaults; no action.
-- **`mirrorx -bottomup` and the SIP order for the stack solve** (PPPP 2, script 3) are decided at the first real run (decision #4); tasks live in `wfpppp-first-real-run`.
+- **`mirrorx -bottomup` and the SIP order for the stack solve** (PPPP 2, script 3) are decided at the first real run (decision #4); tasks live in `real-data-verification`.
 - Prefer the stored lens profile over per-run blind solving (more stable with few stars).
 
 ## Risks / Trade-offs

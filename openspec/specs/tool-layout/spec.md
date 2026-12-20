@@ -44,8 +44,8 @@ Tool-specific code SHALL live in a dedicated subfolder named after the tool in l
 - **THEN** tool folders import only from `aaaa_common/` and themselves, except the documented allowance below
 
 #### Scenario: PPPP opens other tool windows
-- **WHEN** PPPP opens the SSSS or the DDDD window from its menu
-- **THEN** only these two window imports from `pppp/` into `ssss/` and `dddd/` are allowed, and the dependency test lists them explicitly
+- **WHEN** PPPP opens the DDDD window from its menu
+- **THEN** only this window import from `pppp/` into `dddd/` is allowed, and the dependency test lists it explicitly; `pppp/` MUST NOT import from `ssss/`
 
 ### Requirement: Standalone tools migrated
 The tools formerly in `others/` SHALL be moved into the new structure: StarBeautifier into its tool folder (`tttt/`); files whose future is undecided (the `.ssf` scripts and the standalone `wcs2pto.py`) into `archive/`. The folder `others/` MUST NOT remain.

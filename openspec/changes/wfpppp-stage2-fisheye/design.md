@@ -6,7 +6,7 @@
 
 **Goals:** usable fisheye panels end-to-end.
 
-**Non-Goals:** rectilinear wide angle improvements (covered in `wfpppp-first-real-run`).
+**Non-Goals:** rectilinear wide angle improvements (covered in `real-data-verification`).
 
 ## Decisions
 

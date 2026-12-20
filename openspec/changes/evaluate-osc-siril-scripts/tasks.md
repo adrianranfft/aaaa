@@ -7,9 +7,9 @@
 ## 2. Settings review
 
 - [x] 2.1 `platesolve -nocrop`: already the PPPP default, no action
-- [x] 2.2 `mirrorx -bottomup`: deferred to the first real run (task in `wfpppp-first-real-run`)
+- [x] 2.2 `mirrorx -bottomup`: deferred to the first real run (task in `real-data-verification`)
 - [x] 2.3 `-rgb_equal`: already the PPPP default, no action
-- [x] 2.4 SIP order 3 vs 2 for the stack solve: deferred to the first real run (task in `wfpppp-first-real-run`)
+- [x] 2.4 SIP order 3 vs 2 for the stack solve: deferred to the first real run (task in `real-data-verification`)
 
 ## 3. Decision and implementation
 

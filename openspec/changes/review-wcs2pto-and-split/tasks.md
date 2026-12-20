@@ -17,4 +17,4 @@
 - [ ] 3.4 Create `mmmm/` with dialog and CLI and the launcher `MMMM_Mosaic_Match_Marker_Maker.py`
 - [ ] 3.5 Re-run the regression baseline and `tests/test_pano.py`
 - [ ] 3.6 After `rename-dddd-and-aaaa-common` is archived: delta spec for `tool-layout` (tool names, launcher, folder), `.claude/rules/tool-naming.md` (MMMM already listed), README, layout test
-- [ ] 3.7 Delete `archive/wcs2pto.py` once MMMM matches the baseline
+- [ ] 3.7 Delete `archive/wcs2pto.py` once MMMM matches the baseline; remove `archive/` if it is then empty and update the requirement "Standalone tools migrated" in `tool-layout` (from `resolve-open-questions` 2.4)
