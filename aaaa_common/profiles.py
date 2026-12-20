@@ -157,7 +157,8 @@ class ProfileStore:
             os.makedirs(os.path.dirname(arch), exist_ok=True)
             shutil.move(d, arch)
         os.makedirs(d)
-        write_wcs(os.path.join(d, WCS_FILE), model, sip)
+        if sip:                              # fisheye profiles have no SIP (Siril -disto cannot describe them)
+            write_wcs(os.path.join(d, WCS_FILE), model, sip)
         meta = dict(id=cid, camera=camera_id, lens=lens_id, filter=filter_id,
                     width=model.width, height=model.height,
                     created=time.strftime("%Y-%m-%d %H:%M"), model=model.to_dict(),
@@ -207,14 +208,33 @@ class ProfileStore:
         out.sort(key=lambda t: (not t[1], t[0].get("filter") != "ohne", t[0]["id"]))
         return out
 
+    def find(self, exif_model=None, exif_lens=None, lens_ref=None, width=None, height=None):
+        """
+        The profile for one image: camera from the EXIF model, lens from lens_ref (DDDD lens id or name, e.g.
+        from the lens file) or else from the EXIF lens name; the profile must have a model and the image size.
+        Camera and lens must both be identified. -> profile dict or None
+        """
+        eq = self.equipment
+        cams = {c.id for c in eq.cameras if exif_model and _norm(c.exif_model) == _norm(exif_model)}
+        if lens_ref:
+            lenses = {x.id for x in eq.lenses if x.id == lens_ref or _norm(x.name) == _norm(lens_ref)}
+        else:
+            lenses = {x.id for x in eq.lenses if exif_lens and x.exif_lens and _norm(x.exif_lens) == _norm(exif_lens)}
+        if not cams or not lenses:
+            return None
+        found = [p for p in self.list_profiles()
+                 if p.get("camera") in cams and p.get("lens") in lenses and p.get("model")
+                 and (not width or (p.get("width"), p.get("height")) == (width, height))]
+        if not found:
+            return None
+        return max(found, key=lambda p: (p.get("filter") == "ohne", p.get("created", "")))   # no filter, newest
+
     # ---------------------------------------------------------------- overview
     def status(self, camera_id, lens_id, filter_id, profile=None):
-        """ok | uncertain | size | missing | stage2"""
+        """ok | uncertain | size | missing (fisheye lenses like all others)"""
         eq = self.equipment
-        cam, lens = eq.camera(camera_id), eq.lens(lens_id)
+        cam = eq.camera(camera_id)
         p = profile if profile is not None else self.get(combo_id(camera_id, lens_id, filter_id))
-        if lens is not None and lens.kind == "fisheye" and p is None:
-            return "stufe2"
         if p is None:
             return "fehlt"
         if cam is not None and cam.width and (p.get("width"), p.get("height")) != (cam.width, cam.height):
@@ -264,3 +284,13 @@ def _atomic_json(path, data):
 def default_profile_root(script_dir):
     """Default: folder 'profiles' next to the script (changeable in the settings)."""
     return os.path.join(script_dir, "profiles")
+
+
+def default_store_root():
+    """Profile store for every tool: the configured profile_root, else 'profiles' in the project root."""
+    try:
+        from aaaa_common.ui_common import load_config
+        root = load_config().get("profile_root")
+    except Exception:  # noqa: BLE001 – no config, no tkinter …
+        root = None
+    return root or default_profile_root(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

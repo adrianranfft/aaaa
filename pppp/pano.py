@@ -138,7 +138,9 @@ def build_pto(project: Project, store=None, panels=None, log=print, control_poin
                 y, p, r = ypr(ref["pose"], frame)
             w, h, v, abc, de = _image_size(e["tif"]) + (60.0, (0.0, 0.0, 0.0), (0.0, 0.0))
             prof = store.get(pn.profile) if (store and pn.profile) else None
-            if prof and prof.get("model"):
+            if prof and (prof.get("model") or {}).get("projection") == "fisheye":
+                log(f"{pn.id}: Fisheye-Profil – keine Hugin-Objektivparameter (Fisheye in Hugin folgt mit Stufe 2)")
+            elif prof and prof.get("model"):
                 from aaaa_common.lensmodel import LensModel, hugin_params
                 hp = hugin_params(LensModel(**{k2: v2 for k2, v2 in prof["model"].items()
                                                if k2 in LensModel.__dataclass_fields__}))

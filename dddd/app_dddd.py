@@ -23,7 +23,7 @@ HELP_STATUS = ("Je Kamera stehen hier die Kombinationen aus Objektiv und Filter,
                "vorhandenen Profile.\n\n● vorhanden: Profil passt (Datum, Restfehler).\n◐ unsicher: Sterne decken "
                "das Bild nicht ganz ab – mit weiteren Bildern neu messen.\n✕ Größe passt nicht: Profil-Bildgröße ≠ "
                "Kamera (z. B. Crop-Modus, Lightroom-TIFF).\n○ fehlt: gewünscht, aber noch nicht gemessen.\n"
-               "Stufe 2: Fisheye-Objektive folgen später.\n\nNeue Kombination: „+ Kombination“. Nicht mehr "
+               "\nNeue Kombination: „+ Kombination“. Nicht mehr "
                "benötigt: „Aus Liste entfernen“.")
 
 
@@ -231,6 +231,14 @@ class ProfilesWindow:
                  _kv("Quellbilder", ", ".join(p.get("sources", [])) or "–")]
         if q.get("imported"):
             lines.append(_("importiert (SIP-Ordnung {o}), keine Qualitätsdaten", o=q.get("sip_order")))
+        elif (p.get("model") or {}).get("projection") == "fisheye":
+            m = p["model"]
+            lines += [_kv("Projektion", _("Fisheye (k1 = {k1:.4f}, k2 = {k2:.4f})", k1=m.get("k1", 0), k2=m.get("k2", 0))),
+                      _kv("Restfehler", f"{q.get('rms_px')} px RMS · max {q.get('max_px')} px"),
+                      _kv("Sterne", q.get("stars")),
+                      _kv("Abdeckung", q.get("coverage_cells")),
+                      _kv("SIP für Siril", "—"),
+                      _kv("Hugin a/b/c", "—")]
         else:
             lines += [_kv("Restfehler", f"{q.get('rms_px')} px RMS · max {q.get('max_px')} px"),
                       _kv("Sterne", q.get("stars")),
@@ -602,7 +610,7 @@ class ProfilesWindow:
     def _fill_new_combos(self):
         eq = self.store.equipment
         self.cb_ncam.configure(values=[c.name for c in eq.cameras])
-        self.cb_nlens.configure(values=[x.name for x in eq.lenses if x.kind != "fisheye"])
+        self.cb_nlens.configure(values=[x.name for x in eq.lenses])
         self.cb_nfilter.configure(values=[x.name for x in eq.filters])
         if not self.v_nfilter.get() and eq.filters:
             self.v_nfilter.set(eq.filters[0].name)
@@ -660,6 +668,7 @@ class ProfilesWindow:
             messagebox.showinfo("DDDD", "Bitte Kamera, Objektiv und Filter wählen.", parent=self.top)
             return
         fits_only = all(f.lower().endswith((".fit", ".fits", ".fts")) for f in files)
+        fish = lens.kind == "fisheye"
         if not fits_only and self.siril is None:
             messagebox.showerror("DDDD", "Für NEF/TIFF wird Siril benötigt (Konvertieren und Lösen). "
                                                     "Bitte das Skript aus Siril starten oder gelöste FITS wählen.",
@@ -693,13 +702,22 @@ class ProfilesWindow:
                 if not (focal and cam.pixel_um):
                     w.log(_("Hinweis: Brennweite oder Pixelgröße unbekannt – Astrometry.net sucht über alle "
                             "Maßstäbe (langsam). In „Ausrüstung“ eintragen."))
-                paths = prepare_profile_frames(runner, files, work, focal_mm=focal, pixel_um=cam.pixel_um or None)
+                if fish:
+                    from aaaa_common.siril_adapter import prepare_fisheye_frames
+                    w.log(_("Fisheye: je Bild wird nur die Bildmitte gelöst, die Anpassung wächst von innen "
+                            "nach außen."))
+                    hint = 206.265 * cam.pixel_um / focal if (focal and cam.pixel_um) else 0.0
+                    paths = prepare_fisheye_frames(runner, files, work, scale_hint=hint)
+                else:
+                    paths = prepare_profile_frames(runner, files, work, focal_mm=focal,
+                                                   pixel_um=cam.pixel_um or None)
                 if not paths:
                     raise RuntimeError("Kein Bild konnte gelöst werden.")
             w.progress("Anpassung …", None)
             res, grid, _frames = measure_profile(paths, maglim=mag,
                                                  cache_dir=os.path.join(self.store.root, "_katalog"),
-                                                 terms=terms[0], tangential=terms[1], log=w.log)
+                                                 terms=terms[0], tangential=terms[1], log=w.log,
+                                                 projection="fisheye" if fish else "rectilinear")
             q, sip = profile_quality(res, grid, sip_order=sip_order)
             if not fits_only:
                 import shutil
@@ -713,15 +731,17 @@ class ProfilesWindow:
         self.result = r
         q = r["q"]
         m = r["res"].model
-        h = q["hugin"]
+        h = q.get("hugin")
+        sip_txt = _("Ordnung {o} · Abweichung {e} px", o=q["sip_order"], e=q["sip_err_px"]) if h else "—"
+        hug_txt = f"{h['a']:.5f} / {h['b']:.5f} / {h['c']:.5f} · v = {h['v']:.2f}°" if h else "—"
         lines = [_kv("Restfehler", f"{q['rms_px']} px RMS · max {q['max_px']} px", 20),
                  _kv("Sterne gesamt", _("{n} aus {m} Bildern", n=q["stars"], m=len(q["per_frame"])), 20),
                  _kv("Brennweite", f"{m.f:.1f} px", 20) + (f" = {m.f * self._cam_pixel() / 1000:.2f} mm"
                                                      if self._cam_pixel() else ""),
                  _kv("Bildzentrum", f"{m.cx - (m.width - 1) / 2:+.1f} / {m.cy - (m.height - 1) / 2:+.1f} px", 20),
                  _kv("Korrektur Rand", f"max {q['edge_correction_px']} px", 20),
-                 _kv("SIP für Siril", _("Ordnung {o} · Abweichung {e} px", o=q["sip_order"], e=q["sip_err_px"]), 20),
-                 _kv("Hugin a/b/c", f"{h['a']:.5f} / {h['b']:.5f} / {h['c']:.5f} · v = {h['v']:.2f}°", 20),
+                 _kv("SIP für Siril", sip_txt, 20),
+                 _kv("Hugin a/b/c", hug_txt, 20),
                  _kv("Bildgröße", f"{m.width} × {m.height}", 20),
                  _kv("Abdeckung", q["coverage_cells"], 20) + ("" if q["coverage_ok"] else _("  – UNSICHER")),
                  "", _("Je Bild:")] + ["  " + _("{name}: {n} Sterne, {r} px", name=p["name"], n=p["stars"],

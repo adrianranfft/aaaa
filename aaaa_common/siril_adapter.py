@@ -672,6 +672,63 @@ def prepare_profile_frames(runner: SirilRunner, files, work_dir, order=3, focal_
     return out
 
 
+def prepare_fisheye_frames(runner: SirilRunner, files, work_dir, scale_hint=0.0):
+    """
+    Images for a fisheye profile measurement: convert + debayer, solve the 2×2-binned centre crop of each
+    (scale hint in ″/px, blind retry), measure the radial coefficient once with a test crop and save each frame
+    with a ZPN start WCS (R = ψ + c3·ψ³, c3 = 0 if not measurable). Full frames are not solved: astrometry.net
+    cannot fit a fisheye field. -> list of FITS files with start WCS
+    """
+    from aaaa_common import crop_solve as CS
+    from aaaa_common.imgops import write_fits
+    src = os.path.join(work_dir, "quelle")
+    conv = os.path.join(work_dir, "konvertiert")
+    solved = os.path.join(work_dir, "geloest")
+    crops = os.path.join(work_dir, "ausschnitte")
+    for d in (src, conv, solved, crops):
+        os.makedirs(d, exist_ok=True)
+    for f in files:
+        shutil.copy2(f, os.path.join(src, os.path.basename(f)))
+    runner.run(C.cd(src))
+    runner.run(C.convert("img_", conv, debayer=True), f"{len(files)} Bilder konvertiert")
+    out, c3, scale = [], None, scale_hint
+    for i, f in enumerate(files, start=1):
+        fr = next(iter(seq_files(conv, "img_")[i - 1:i]), None)
+        name = os.path.splitext(os.path.basename(f))[0]
+        if fr is None:
+            runner.log(f"  {name}: nicht konvertiert")
+            continue
+        data, hdr = read_fits(fr)
+        shape = tuple(data.shape[-2:])
+        lum_b = CS.bin_lum(data)
+        box = CS.crop_box(lum_b.shape)
+        date = str(hdr.get("DATE-OBS", "") or "")
+        wc = CS.solve_crop(runner, lum_b, box, crops, f"{i:04d}", date, scale, runner.log)
+        if wc is None and scale:
+            wc = CS.solve_crop(runner, lum_b, box, crops, f"{i:04d}b", date, 0.0, runner.log)
+        if wc is None:
+            runner.log(f"  {name}: Bildmitte nicht gelöst – übersprungen")
+            continue
+        scale = CS.scale_of(CS.centre_solution(wc, box[0], box[1], shape)[1])
+        if c3 is None:
+            m = CS.solve_test_crop(runner, lum_b, wc, box, shape, crops, f"{i:04d}", date, scale, runner.log)
+            if m not in (None, False):
+                c3 = m
+                runner.log(f"  Objektivform: c3 = {c3:.3f}")
+        w = CS.local_frame_wcs(wc, box, shape, c3 if c3 is not None else 0.0)
+        hh = hdr.copy()
+        for k in [k for k in hh.keys() if re.match(r"^(CTYPE|CRVAL|CRPIX|CDELT|CD\d_|PC\d_|PV\d_|[AB]P?_)", k)]:
+            del hh[k]
+        hh.update(w.to_header(relax=True))
+        p = os.path.join(solved, name + ".fit")
+        write_fits(p, data, hh)
+        runner.log(f"  {name}: Bildmitte gelöst ({scale:.1f}″/px)")
+        out.append(p)
+    shutil.rmtree(src, ignore_errors=True)
+    shutil.rmtree(conv, ignore_errors=True)
+    return out
+
+
 # =============================================================================
 # fast solving for the automatic import
 # =============================================================================

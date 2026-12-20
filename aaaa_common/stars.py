@@ -128,7 +128,7 @@ def query_hipparcos(ra_c, dec_c, radius_deg, maglim=7.5, cache_dir=None):
     v = Vizier(columns=["_RAJ2000", "_DEJ2000", "Vmag"],
                column_filters={"Vmag": f"<{maglim}"}, row_limit=-1)
     res = v.query_region(SkyCoord(ra_c * u.deg, dec_c * u.deg),
-                         radius=min(radius_deg, 90.0) * u.deg, catalog="I/239/hip_main")
+                         radius=min(radius_deg, 180.0) * u.deg, catalog="I/239/hip_main")
     if len(res) == 0:
         return np.zeros(0), np.zeros(0), np.zeros(0)
     t = res[0]

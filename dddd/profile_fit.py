@@ -50,8 +50,17 @@ def _star_region(fr: FrameData):
             float(np.percentile(fr.det_y, 10)), float(np.percentile(fr.det_y, 90)))
 
 
+# fisheye passes: (search radius px, reach = share of the largest radius around the principal point, terms)
+FISHEYE_PASSES = ((8.0, 0.35, "k1"), (8.0, 0.6, "k1k2"), (6.0, 1.0, None), (4.0, 1.0, None), (3.0, 1.0, None))
+
+
 def fit_profile(frames, cat_ra, cat_dec, cat_mag, terms="k1k2k3", tangential=False,
-                radii=(8.0, 5.0, 3.0), max_det_factor=3, log=print):
+                radii=(8.0, 5.0, 3.0), max_det_factor=3, log=print, projection="rectilinear"):
+    """
+    Joint profile fit of all frames. Rectilinear: passes with shrinking radii. Fisheye: the start solution is
+    only good near the centre, so the start rotation uses the central 30 % and the passes widen the matched
+    area and the radial terms step by step (FISHEYE_PASSES).
+    """
     if not frames:
         raise RuntimeError("Keine Bilder.")
     W, H = frames[0].width, frames[0].height
@@ -63,15 +72,22 @@ def fit_profile(frames, cat_ra, cat_dec, cat_mag, terms="k1k2k3", tangential=Fal
     cat_vec, cat_ra, cat_dec = cat_vec[order], np.asarray(cat_ra)[order], np.asarray(cat_dec)[order]
 
     # ---- start values
-    inits = [init_from_wcs(fr.wcs, W, H, region=_star_region(fr)) for fr in frames]
+    fish = projection == "fisheye"
+    central = ((W - 1) * 0.35, (W - 1) * 0.65, (H - 1) * 0.35, (H - 1) * 0.65)
+
+    def region(fr):
+        return central if fish else _star_region(fr)
+    inits = [init_from_wcs(fr.wcs, W, H, region=region(fr), projection=projection) for fr in frames]
     f0 = float(np.median([i[0] for i in inits]))
     par = [i[3] for i in inits]
     if len(set(par)) != 1:
         raise RuntimeError("Bilder haben unterschiedliche Orientierung (gespiegelt).")
-    model = LensModel(width=W, height=H, f=f0, cx=(W - 1) / 2.0, cy=(H - 1) / 2.0, parity=par[0])
-    Rs = [init_from_wcs(fr.wcs, W, H, f=f0, region=_star_region(fr))[4] for fr in frames]
+    model = LensModel(width=W, height=H, f=f0, cx=(W - 1) / 2.0, cy=(H - 1) / 2.0, parity=par[0],
+                      projection=projection)
+    Rs = [init_from_wcs(fr.wcs, W, H, f=f0, region=region(fr), projection=projection)[4] for fr in frames]
+    rmax = float(np.hypot(W / 2.0, H / 2.0))
 
-    def matches(use_wcs, radius):
+    def matches(use_wcs, radius, reach=1.0):
         out = []
         for j, fr in enumerate(frames):
             ndet = len(fr.det_x)
@@ -84,6 +100,9 @@ def fit_profile(frames, cat_ra, cat_dec, cat_mag, terms="k1k2k3", tangential=Fal
                 px, py, ok = model.project(Rs[j], cat_vec)
             ok &= np.isfinite(px) & np.isfinite(py) & (px > 2) & (py > 2) & \
                 (px < W - 3) & (py < H - 3)
+            if reach < 1.0:
+                with np.errstate(all="ignore"):
+                    ok &= np.hypot(px - model.cx, py - model.cy) < reach * rmax
             idx = np.nonzero(ok)[0]
             nd = min(ndet, max(50, max_det_factor * len(idx)))
             ic, idet = match_predicted(px[idx], py[idx], fr.det_x[:nd], fr.det_y[:nd], radius)
@@ -92,13 +111,15 @@ def fit_profile(frames, cat_ra, cat_dec, cat_mag, terms="k1k2k3", tangential=Fal
                                     vec=cat_vec[ci], R=Rs[j]))
         return out
 
+    passes = [(r, 1.0, None) for r in radii] if not fish else FISHEYE_PASSES
     res = None
-    for k, rad in enumerate(radii):
-        fm = matches(k == 0, rad)
+    for k, (rad, reach, tk) in enumerate(passes):
+        fm = matches(k == 0, rad, reach)
         n = sum(len(m.x) for m in fm)
-        log(f"Durchgang {k + 1}: Suchradius {rad:.0f} px, {n} Zuordnungen "
+        log(f"Durchgang {k + 1}: Suchradius {rad:.0f} px"
+            + (f", bis {reach * 100:.0f} % vom Zentrum" if reach < 1.0 else "") + f", {n} Zuordnungen "
             + ", ".join(f"{m.name}: {len(m.x)}" for m in fm))
-        res = fit_lens(model, fm, terms=terms, tangential=tangential, log=log)
+        res = fit_lens(model, fm, terms=tk or terms, tangential=tangential and tk is None, log=log)
         model, Rs = res.model, res.rotations
         log(f"  RMS {res.rms:.3f} px, max {res.max_err:.2f} px, f = {model.f:.1f} px, "
             f"Zentrum {model.cx - (W - 1) / 2:+.1f}/{model.cy - (H - 1) / 2:+.1f} px")
@@ -111,11 +132,20 @@ def fit_profile(frames, cat_ra, cat_dec, cat_mag, terms="k1k2k3", tangential=Fal
 
 
 def profile_quality(res, grid, sip_order=5):
+    """Figures of merit. Fisheye profiles get no SIP (Siril -disto) and no Hugin parameters. -> (quality, sip)"""
     model = res.model
-    sip = fit_sip(model, order=sip_order)
-    hug = hugin_params(model)
+    fish = model.fisheye
+    sip = None if fish else fit_sip(model, order=sip_order)
+    hug = None if fish else hugin_params(model)
     cells = grid.size
     filled = int((grid >= 5).sum())
+    if fish:
+        return dict(
+            rms_px=round(res.rms, 4), max_px=round(res.max_err, 3), stars=res.n_used,
+            coverage_cells=f"{filled}/{cells}", coverage=grid.tolist(), coverage_ok=bool(filled == cells),
+            edge_correction_px=round(model.edge_correction(), 2), projection="fisheye",
+            per_frame=[dict(name=n, stars=c, rms_px=round(r, 3)) for n, c, r in res.per_frame],
+        ), None
     return dict(
         rms_px=round(res.rms, 4), max_px=round(res.max_err, 3), stars=res.n_used,
         coverage_cells=f"{filled}/{cells}", coverage=grid.tolist(),
@@ -130,12 +160,15 @@ def profile_quality(res, grid, sip_order=5):
 
 def frames_from_fits(paths, max_stars=4000, log=print):
     """Load solved FITS: start solution from the header, detect stars."""
+    import warnings
     from astropy.wcs import WCS
     from aaaa_common.stars import detect_stars, luminance_from_fits
     out = []
     for p in paths:
         lum, hdr = luminance_from_fits(p)
-        w = WCS(hdr, naxis=2)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            w = WCS(hdr, naxis=2, relax=True)
         if not w.has_celestial:
             log(f"{p}: keine Lösung im Header – übersprungen")
             continue
@@ -147,7 +180,8 @@ def frames_from_fits(paths, max_stars=4000, log=print):
     return out
 
 
-def measure_profile(paths, maglim=7.5, cache_dir=None, terms="k1k2k3", tangential=False, log=print):
+def measure_profile(paths, maglim=7.5, cache_dir=None, terms="k1k2k3", tangential=False, log=print,
+                    projection="rectilinear"):
     """Complete measurement from solved FITS (Hipparcos via VizieR, cached)."""
     from aaaa_common.stars import query_hipparcos
     frames = frames_from_fits(paths, log=log)
@@ -163,5 +197,5 @@ def measure_profile(paths, maglim=7.5, cache_dir=None, terms="k1k2k3", tangentia
     log(f"Katalog: Hipparcos bis {maglim} mag um RA {ra_c:.1f}°, Dec {dec_c:.1f}°, Radius {rad:.0f}°")
     cat = query_hipparcos(ra_c, dec_c, rad, maglim, cache_dir)
     log(f"{len(cat[0])} Katalogsterne")
-    res, grid = fit_profile(frames, *cat, terms=terms, tangential=tangential, log=log)
+    res, grid = fit_profile(frames, *cat, terms=terms, tangential=tangential, log=log, projection=projection)
     return res, grid, frames

@@ -6,11 +6,14 @@ with origin=0. A lens profile applies to exactly this orientation of the images,
 as Siril saves them after converting/debayering.
 
 Camera model
-    Himmelsvektor s  --R_j-->  Kameravektor v  ->  n = (vx/vz, P * vy/vz)
+    Himmelsvektor s  --R_j-->  Kameravektor v  ->  n = (vx/vz, P * vy/vz)        (rectilinear)
+                                               ->  n = ψ · (vx, P * vy) / ρ      (fisheye, equidistant;
+                                                   ψ = angle from the axis, ρ = √(vx² + vy²))
     n verzeichnet:  d = n * (1 + k1 r² + k2 r⁴ + k3 r⁶) + tangential(p1, p2)
     Pixel:          x = cx + f * dx ,  y = cy + f * dy
 P (parity, ±1) catches a mirrored image orientation. R_j is per image,
-f, cx, cy, k*, p* are shared by all images (the profile).
+f, cx, cy, k*, p* are shared by all images (the profile). For fisheyes the radial terms act on ψ
+(Kannala–Brandt form): equisolid, stereographic … differ from equidistant mainly in k1.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from dataclasses import dataclass, field, asdict
 import numpy as np
 
 RAD = math.pi / 180.0
+FISHEYE_MAX_PSI = math.radians(100.0)     # fisheye rays up to this angle from the axis are projected
 
 
 # =============================================================================
@@ -40,7 +44,11 @@ class LensModel:
     p1: float = 0.0
     p2: float = 0.0
     parity: int = 1
-    projection: str = "rectilinear"   # stage 2: "fisheye_equidistant", ...
+    projection: str = "rectilinear"   # rectilinear | fisheye
+
+    @property
+    def fisheye(self):
+        return self.projection == "fisheye"
 
     # ------------------------------------------------------------ distortion
     def distort_norm(self, xn, yn):
@@ -86,14 +94,39 @@ class LensModel:
         return self.cx + self.f * xn, self.cy + self.f * yn
 
     # ------------------------------------------------------------ sky
-    def project(self, R, sky_vec):
-        """Unit vectors (N,3) -> pixel (x, y), visibility mask (vz > 0)."""
-        v = sky_vec @ R.T
-        vz = v[:, 2]
+    def vec_to_norm(self, v):
+        """Camera rays (N,3) -> ideal normalised coordinates (xn, yn), visibility mask."""
+        v = np.asarray(v, float)
+        vx, vy, vz = v[:, 0], v[:, 1], v[:, 2]
+        if self.fisheye:
+            rho = np.hypot(vx, vy)
+            psi = np.arctan2(rho, vz)
+            ok = psi < FISHEYE_MAX_PSI
+            near = rho < 1e-12
+            s = np.where(near, 1.0 / np.where(np.abs(vz) > 1e-12, vz, 1.0), psi / np.where(near, 1.0, rho))
+            return vx * s, self.parity * vy * s, ok
         ok = vz > 1e-6
         vz = np.where(ok, vz, 1.0)
-        xn = v[:, 0] / vz
-        yn = self.parity * v[:, 1] / vz
+        return vx / vz, self.parity * vy / vz, ok
+
+    def norm_to_vec(self, xn, yn):
+        """Ideal normalised coordinates -> unit camera rays (N,3)."""
+        xn, yn = np.atleast_1d(np.asarray(xn, float)), np.atleast_1d(np.asarray(yn, float))
+        if self.fisheye:
+            psi = np.hypot(xn, yn)
+            s = np.where(psi > 1e-12, np.sin(psi) / np.where(psi > 1e-12, psi, 1.0), 1.0)
+            return np.stack([xn * s, self.parity * yn * s, np.cos(psi)], axis=1)
+        v = np.stack([xn, self.parity * yn, np.ones_like(xn)], axis=1)
+        return v / np.linalg.norm(v, axis=1)[:, None]
+
+    def pix_to_vec(self, x, y):
+        """Pixel -> unit camera ray (N,3)."""
+        xn, yn = self.pix_to_norm(x, y)
+        return self.norm_to_vec(xn, yn)
+
+    def project(self, R, sky_vec):
+        """Unit vectors (N,3) -> pixel (x, y), visibility mask (in front of the camera / inside the fisheye)."""
+        xn, yn, ok = self.vec_to_norm(sky_vec @ R.T)
         x, y = self.norm_to_pix(xn, yn)
         return x, y, ok
 
@@ -166,7 +199,7 @@ def radec_to_vec(ra_deg, dec_deg):
     return np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], axis=-1)
 
 
-def init_from_wcs(wcs, width, height, f=None, cx=None, cy=None, region=None):
+def init_from_wcs(wcs, width, height, f=None, cx=None, cy=None, region=None, projection="rectilinear"):
     """
     Start values from a (partial) solution of an image.
     -> (f, cx, cy, parity, R)
@@ -185,8 +218,8 @@ def init_from_wcs(wcs, width, height, f=None, cx=None, cy=None, region=None):
     s = radec_to_vec(ra, dec)
     best = None
     for parity in (1, -1):
-        c = np.stack([(gx - cx) / f, parity * (gy - cy) / f, np.ones_like(gx)], axis=1)
-        c /= np.linalg.norm(c, axis=1)[:, None]
+        m = LensModel(width=width, height=height, f=f, cx=cx, cy=cy, parity=parity, projection=projection)
+        c = m.norm_to_vec((gx - cx) / f, (gy - cy) / f)
         R = kabsch(s, c)
         err = float(np.mean(np.linalg.norm(s @ R.T - c, axis=1)))
         if best is None or err < best[0]:
@@ -315,6 +348,93 @@ def coverage_grid(width, height, xs, ys, cols=6, rows=4):
     ri = np.clip((np.asarray(ys) / height * rows).astype(int), 0, rows - 1)
     np.add.at(g, (ri, ci), 1)
     return g
+
+
+# =============================================================================
+# FITS WCS with the zenithal polynomial projection (ZPN)
+# =============================================================================
+
+ZPN_MAX_ORDER = 19
+
+
+def radial_poly(model: LensModel, psi_max=None):
+    """
+    Radial function of the model as polynomial in the angle from the axis: r/f = Σ c_m ψ^m.
+    Exact for fisheye models; for rectilinear ones fitted with odd powers up to ψ^19 over 0 … psi_max
+    (default: corner angle). -> (coefficients c_0 … c_m, max. fit error in units of f)
+    """
+    if model.fisheye:
+        return [0.0, 1.0, 0.0, model.k1, 0.0, model.k2, 0.0, model.k3], 0.0
+    if psi_max is None:
+        W, H = model.width, model.height
+        v = model.pix_to_vec(np.array([0, W - 1, 0, W - 1]), np.array([0, 0, H - 1, H - 1]))
+        psi_max = float(np.max(np.arccos(np.clip(v[:, 2], -1, 1)))) * 1.02
+    psi = np.linspace(0.0, min(psi_max, math.radians(85.0)), 600)
+    t = np.tan(psi)
+    t2 = t * t
+    r = t * (1.0 + t2 * (model.k1 + t2 * (model.k2 + t2 * model.k3)))
+    powers = list(range(1, ZPN_MAX_ORDER + 1, 2))
+    sc = max(float(psi[-1]), 1e-6)                    # scaled powers keep the fit well conditioned
+    A = np.stack([(psi / sc) ** m for m in powers], axis=1)
+    c, *_ = np.linalg.lstsq(A, r, rcond=None)
+    err = float(np.max(np.abs(A @ c - r)))
+    coeffs = [0.0] * (ZPN_MAX_ORDER + 1)
+    for m, v in zip(powers, c):
+        coeffs[m] = float(v) / sc ** m
+    return coeffs, err
+
+
+def _zpn(crval, crpix, cd, coeffs):
+    from astropy.wcs import WCS
+    w = WCS(naxis=2)
+    w.wcs.ctype = ["RA---ZPN", "DEC--ZPN"]
+    w.wcs.crval = [float(crval[0]), float(crval[1])]
+    w.wcs.crpix = [float(crpix[0]), float(crpix[1])]
+    w.wcs.cd = np.asarray(cd, float)
+    w.wcs.set_pv([(2, m, float(c)) for m, c in enumerate(coeffs) if c or m == 1])
+    w.wcs.set()
+    return w
+
+
+def vec_to_radec(v):
+    v = np.atleast_2d(np.asarray(v, float))
+    ra = np.degrees(np.arctan2(v[:, 1], v[:, 0])) % 360.0
+    dec = np.degrees(np.arcsin(np.clip(v[:, 2], -1, 1)))
+    return ra, dec
+
+
+def zpn_wcs(model: LensModel, R, grid=(17, 12)):
+    """
+    Full-frame FITS WCS (ZPN) of a profile for the camera rotation R (sky -> camera).
+    Reference pixel = principal point, reference value = optical axis. The CD matrix (scale, rotation,
+    parity) is fitted numerically near the principal point. -> (WCS, max. error vs. the model in px)
+    """
+    coeffs, _err = radial_poly(model)
+    R = np.asarray(R, float)
+    axis_ra, axis_dec = vec_to_radec(R.T @ np.array([0.0, 0.0, 1.0]))
+    crval = (float(axis_ra[0]), float(axis_dec[0]))
+    # sky of pixels around the principal point -> intermediate coordinates of a ZPN with CD = identity
+    d = 0.03 * min(model.width, model.height)
+    gx, gy = np.meshgrid(np.linspace(-d, d, 7), np.linspace(-d, d, 7))
+    dx, dy = gx.ravel(), gy.ravel()
+    sky = model.pix_to_vec(model.cx + dx, model.cy + dy) @ R
+    ra, dec = vec_to_radec(sky)
+    w0 = _zpn(crval, (1.0, 1.0), np.eye(2), coeffs)
+    ix, iy = w0.wcs_world2pix(ra, dec, 0)
+    A = np.stack([dx, dy], axis=1)
+    mx, *_ = np.linalg.lstsq(A, ix, rcond=None)
+    my, *_ = np.linalg.lstsq(A, iy, rcond=None)
+    w = _zpn(crval, (model.cx + 1.0, model.cy + 1.0), np.array([mx, my]), coeffs)
+    # check over the whole frame
+    W, H = model.width, model.height
+    px, py = np.meshgrid(np.linspace(0, W - 1, grid[0]), np.linspace(0, H - 1, grid[1]))
+    px, py = px.ravel(), py.ravel()
+    v = model.pix_to_vec(px, py)
+    ok = np.arccos(np.clip(v[:, 2], -1, 1)) < FISHEYE_MAX_PSI
+    ra, dec = vec_to_radec(v[ok] @ R)
+    u, vv = w.all_world2pix(ra, dec, 0, quiet=True)
+    err = float(np.nanmax(np.hypot(u - px[ok], vv - py[ok]))) if ok.any() else 0.0
+    return w, err
 
 
 # =============================================================================

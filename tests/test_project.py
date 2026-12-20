@@ -43,7 +43,7 @@ def test_profile_store_overview_and_candidates(tmp_path):
     st.remove_wanted("z7ii", "viltrox16", "ohne")
     ov = {g["camera"]: g["entries"] for g in st.overview()}
     z5 = {(e["lens"], e["filter"]): e["status"] for e in ov["z5mod"]}
-    assert z5 == {("viltrox16", "ohne"): "ok", ("viltrox16", "ha"): "fehlt", ("tt11", "ohne"): "stufe2"}
+    assert z5 == {("viltrox16", "ohne"): "ok", ("viltrox16", "ha"): "fehlt", ("tt11", "ohne"): "fehlt"}
     assert ov["z7ii"] == []                       # camera without entries stays as a group
     # existing profile without a requested entry still appears
     assert any(not e["wanted"] for e in ov["z5mod"] if e["filter"] == "ohne" and e["lens"] == "viltrox16")
@@ -190,6 +190,12 @@ def test_migration_v1(tmp_path):
     assert f.endswith(os.path.join("400_stack", "P01_stack.fit")) and os.path.isfile(f)
     assert pr.settings.auto_delete == {"convert": True, "calibrate": False, "register": True}
     assert pr.created_with == "0.1"
+
+
+def test_every_schema_has_a_migration_step():
+    """Rule: each schema version below the current one has a migration step (format changes must bump the schema)."""
+    from aaaa_common.project import MIGRATIONS, SCHEMA_VERSION
+    assert sorted(MIGRATIONS) == list(range(1, SCHEMA_VERSION))
 
 
 def test_imgops():
