@@ -35,11 +35,15 @@ After all frames of a run are detected (in RAW-batch runs: after all batches), S
 - **THEN** the static test does not change its class
 
 ### Requirement: Brightness-scaled star mask
-The star mask from the reference image SHALL be dilated per star by a radius that grows with the star's peak brightness (at least the current 3 px, at most a fixed cap), so that residues around bright stars are masked.
+The star mask used by the star-residue test SHALL be dilated per star by a radius that grows with the star's peak brightness (at least 3 px, at most a fixed cap), so that residues around bright stars count as near a star. The detection itself SHALL keep the fixed 3 px star mask, so that a trail crossing a star field is not cut into pieces.
 
 #### Scenario: Bright star masked wider
 - **WHEN** the reference contains a star 100 times above the mask level and a faint star just above it
-- **THEN** the masked radius around the bright star is larger than around the faint star
+- **THEN** the star-residue mask radius around the bright star is larger than around the faint star
+
+#### Scenario: Meteor through bright stars keeps its length
+- **WHEN** a 70 px meteor crosses a field with many bright reference stars
+- **THEN** it is detected as one trail of about its full length
 
 ### Requirement: Star-residue test
 For every trail SSSS SHALL measure the share of its above-threshold pixels that lie near reference stars (`star_share`) and the fill factor along its line (`fill`, share of samples along the trail axis above the noise threshold). A trail with `star_share` ≥ 0.5 and `fill` < 0.5 SHALL be classified "artefakt" with the note "Sternreste". When the reference has no stars (unregistered mode) the test SHALL be skipped.

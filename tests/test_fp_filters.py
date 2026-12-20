@@ -183,6 +183,22 @@ def test_star_mask_bright_star_masked_wider():
     assert M.star_radius(100) == M.STAR_R_MAX and M.star_radius(1.0) == M.STAR_R_MIN
 
 
+def test_detection_mask_stays_small_halo_grows():
+    """The detection uses the fixed core mask; only the star_share halo grows with brightness."""
+    rng = np.random.default_rng(9)
+    img = _noise(rng, (200, 200))
+    s = M.mad(img[::4, ::4])
+    level = 8.0
+    _star(img, 50, 50, 100 * level * s)
+    _star(img, 150, 150, 1.3 * level * s)
+    core, halo = M.star_core_mask(img, level), M.star_mask_from(img, level)
+    assert core[150].sum() > 0
+    assert core[50].sum() < halo[50].sum() - 10        # bright star: halo much wider than the detection mask
+    assert not (core & ~halo).any()                   # halo covers the core
+    ctx = M.prepare(np.stack([img] * 3), M.Params(fwhm=2.0), log=lambda *_: None)
+    assert (ctx.stars == core).all() and (ctx.star_halo == halo).all()
+
+
 def test_star_mask_without_stars_is_empty():
     rng = np.random.default_rng(8)
     assert not M.star_mask_from(_noise(rng, (120, 120)), 8.0).any()

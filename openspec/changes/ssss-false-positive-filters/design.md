@@ -59,7 +59,7 @@ On `trail_profile()` (already computed for `is_periodic`): local maxima above me
 `red_share` = R / (R+G+B) of the positive flux inside the trail mask of the crop. White balance of the debayered RAWs is not calibrated, so the reference is the **median red share of the run**; red = median + 0.25. Red alone only adds a note, because some meteors have red phases; red plus neighbour or strobes → "flugzeug".
 
 ### D7: Star mask by brightness and star-residue test
-`star_mask_from`: label the stars above the level, dilate each by r = clamp(3 + 2·log2(peak/level), 3, 15) px (implemented as a few dilation passes per brightness bin). `star_share` = share of trail pixels within the mask dilated by a further 2·FWHM; `fill` = share of profile samples above 2·noise. Both conditions (star_share ≥ 0.5 and fill < 0.5) are needed, so a meteor crossing a dense field survives.
+`star_mask_from`: label the stars above the level, dilate each by r = clamp(3 + 2·log2(peak/level), 3, 15) px (implemented as a few dilation passes per brightness bin). This halo is used only for `star_share`; the detection keeps the fixed 3 px mask (`star_core_mask`). Masking the detection with the halo cut meteors apart: in the synthetic star-field test the halo covered 16 % of the frame and 48 % of a 70 px meteor, which was found as a 31 px piece. Residues around bright stars that the small mask lets through are caught by the star-residue rule and by `static_frames` instead. `star_share` = share of trail pixels within the mask dilated by a further 2·FWHM; `fill` = share of profile samples above 2·noise. Both conditions (star_share ≥ 0.5 and fill < 0.5) are needed, so a meteor crossing a dense field survives.
 
 ### D8: Edge measure
 `neg_ratio` = Σ negative flux / Σ positive flux of the smoothed difference in a band of ±(3·width) around the trail axis, values beyond ±3σ only. Computed in `detect_one` (on `diff`) and in `fp_eval` (on the crop).
@@ -98,7 +98,8 @@ Scored against the same verdicts (65 confirmed, 993 rejected) with `static_min` 
 - [Star-residue test not checked offline (no reference in crops)] → synthetic tests; real check on the next run; listed as not validated.
 - [Sharpness threshold removes a faint, broad meteor] → threshold from the scoring with 0 lost confirmed meteors; trail stays in the list.
 - [Star-density sky mask fails under haze or moonlight] → ignored below 20 % sky; offline check on previews.
-- [Wider star mask hides a faint meteor next to a bright star] → cap of 15 px; only the masked pixels are lost, the rest of the trail is still found.
+- [Wider star mask hides a faint meteor next to a bright star] → the wide halo is not applied to the detection, only to `star_share`; a meteor with fill ≥ 0.5 keeps its class.
+- [More star residues reach the classification with the small detection mask] → star-residue rule (star_share ≥ 0.5 and fill < 0.5) and `static_frames`; not yet verified on real data.
 
 ## Open Questions
 

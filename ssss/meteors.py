@@ -462,7 +462,8 @@ def detect_frame(frame_lum, ref_lum, p: Params, sky=None, star_mask=None, noise=
     return merged, diff
 
 
-STAR_R_MIN, STAR_R_MAX = 3, 15     # px: dilation radius of the star mask (faint ... bright star, design D7)
+STAR_R_MIN, STAR_R_MAX = 3, 15     # px: dilation radius of the star halo (faint ... bright star, design D7)
+STAR_CORE_R = 3                    # px: fixed dilation of the star mask used by the detection itself
 
 
 def star_radius(ratio):
@@ -471,10 +472,20 @@ def star_radius(ratio):
     return int(round(min(max(r, STAR_R_MIN), STAR_R_MAX)))
 
 
+def star_core_mask(ref_lum, level):
+    """Detection star mask: stars of the reference above `level`·noise, dilated by a fixed STAR_CORE_R px.
+    Kept small on purpose: a wider mask cuts meteors that cross a dense star field into short pieces."""
+    from scipy import ndimage
+    bg = np.median(ref_lum[::4, ::4])
+    s = mad(ref_lum[::4, ::4]) or 1e-6
+    return ndimage.binary_dilation(ref_lum > bg + level * s, iterations=STAR_CORE_R)
+
+
 def star_mask_from(ref_lum, level):
     """
-    Bright stars of the reference, each dilated by a radius growing with its peak brightness
-    (r = clamp(3 + 2·log2(peak/level), 3, 15), design D7), so residues around bright stars are masked too.
+    Star halo for the star-residue test (star_share): bright stars of the reference, each dilated by a radius
+    growing with its peak brightness (r = clamp(3 + 2·log2(peak/level), 3, 15), design D7), so residues around
+    bright stars count as near a star. Not used to mask the detection (see star_core_mask).
     One dilation pass per radius step: a star joins the growing mask when as many passes remain as its radius.
     """
     from scipy import ndimage
@@ -705,6 +716,7 @@ class Context:
     ref_valid: np.ndarray
     stats: dict = field(default_factory=dict)
     has_stars: bool = True      # reference has stars (False: median of unregistered frames, star_share skipped)
+    star_halo: np.ndarray | None = None   # brightness-scaled star mask for star_share (None: use stars)
 
 
 def prepare(ref, p: Params, seq_path=None, fits_path=None, raw_path=None, log=print):
@@ -730,8 +742,9 @@ def prepare(ref, p: Params, seq_path=None, fits_path=None, raw_path=None, log=pr
         log("Abbildungsmaßstab unbekannt – Mindestlänge in Grad ignoriert, Pixelwert gilt")
     lim = limits(p)
     log("Grenzen: " + lim.describe())
-    stars = star_mask_from(ref_lum, p.star_level)
-    return Context(p, lim, ref, ref_lum, stars, valid_mask(ref, 0), has_stars=bool(stars.any()))
+    stars = star_core_mask(ref_lum, p.star_level)
+    halo = star_mask_from(ref_lum, p.star_level)
+    return Context(p, lim, ref, ref_lum, stars, valid_mask(ref, 0), has_stars=bool(stars.any()), star_halo=halo)
 
 
 def detect_files(files, ctx: Context, sky=None, frames=None, names=None, crop_dir=None, log=print,
@@ -898,7 +911,8 @@ def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_di
             if ctx.has_stars and ctx.stars is not None:
                 from ssss import fp_filters as F
                 h, w = cube.shape[-2:]
-                ss = F.star_share(luminance(cube), tc, ctx.stars[cy0:cy0 + h, cx0:cx0 + w],
+                halo = ctx.star_halo if ctx.star_halo is not None else ctx.stars
+                ss = F.star_share(luminance(cube), tc, halo[cy0:cy0 + h, cx0:cx0 + w],
                                   2.0 * ctx.p.fwhm if ctx.p.fwhm > 0 else 2.0)
                 if ss is not None:
                     t.extra["star_share"] = ss

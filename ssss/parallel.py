@@ -231,7 +231,7 @@ def dump_context(ctx, sky, folder):
     os.makedirs(folder, exist_ok=True)
     paths = {}
     for key, arr in (("ref", ctx.ref), ("ref_lum", ctx.ref_lum), ("stars", ctx.stars), ("ref_valid", ctx.ref_valid),
-                     ("sky", sky)):
+                     ("star_halo", getattr(ctx, "star_halo", None)), ("sky", sky)):
         if arr is None:
             paths[key] = None
             continue
@@ -249,7 +249,7 @@ def _load_context(desc):
     from ssss import meteors as M
     arr = {k: (np.load(p, mmap_mode="r") if p else None) for k, p in desc["paths"].items()}
     return (M.Context(desc["p"], desc["lim"], arr["ref"], arr["ref_lum"], arr["stars"], arr["ref_valid"],
-                      has_stars=desc.get("has_stars", True)), arr["sky"])
+                      has_stars=desc.get("has_stars", True), star_halo=arr.get("star_halo")), arr["sky"])
 
 
 def detect_task(desc, path, frame, name, crop_dir, preview_dir, pattern=False):

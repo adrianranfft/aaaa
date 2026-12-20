@@ -32,9 +32,9 @@
 
 ## 4. Detection
 
-- [ ] 4.1 Brightness-scaled star mask in `star_mask_from` (D7) with the spec test (bright star masked wider than faint star)
-- [ ] 4.2 `detect_one`: store `neg_ratio`, `red_share`, `fill`, `peaks` (done, via `trail_measures`), `star_share` (open) in `Trail.extra`; skip `star_share` when the reference has no stars
-- [ ] 4.3 Star-residue rule in `classify()` (star_share ≥ 0.5 and fill < 0.5) with a synthetic star-cluster test and a meteor-through-star-field test
+- [x] 4.1 Brightness-scaled star mask in `star_mask_from` (D7) with the spec test (bright star masked wider than faint star); used as halo for `star_share` only, the detection keeps the fixed 3 px `star_core_mask` (test: core small, halo wider, both in the context and the parallel hand-over)
+- [x] 4.2 `detect_one`: store `neg_ratio`, `red_share`, `fill`, `peaks` (done, via `trail_measures`), `star_share` (open) in `Trail.extra`; skip `star_share` when the reference has no stars
+- [x] 4.3 Star-residue rule in `classify()` (star_share ≥ 0.5 and fill < 0.5) with a synthetic star-cluster test and a meteor-through-star-field test
 - [x] 4.5 `detect_one`: `line_contrast` and `bg_level` (frame level = median per frame in `classify`, D12); sky mask NOT wired in (D15)
 - [x] 4.4 Parallel path (`ssss/parallel.py`) delivers the same measures; parallel-identical test still passes
 
@@ -47,5 +47,5 @@
 
 ## 6. Wrap-up
 
-- [ ] 6.1 Run all tests in `tests/`
-- [ ] 6.2 `openspec validate ssss-false-positive-filters`; state clearly that real-data behaviour beyond the 2026-12-13 crops is not verified
+- [x] 6.1 Run all tests in `tests/` (168 passed, 1 skipped; `test_layout` fails only because of the foreign file `copy_ref_wcs.py` in the project root)
+- [x] 6.2 `openspec validate ssss-false-positive-filters`; state clearly that real-data behaviour beyond the 2026-12-13 crops is not verified (star-residue rule and `star_share` not verified on real data at all)
