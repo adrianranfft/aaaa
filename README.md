@@ -71,6 +71,33 @@ Einstellungen aus `siril-wfpppp` bzw. `siril-panelstack` werden beim ersten Star
   (Kamerageometrie) oder registriert (Himmelsgeometrie). Jeder Lauf wird als SSSS-Projekt
   (`meteors/ssss_project.json`) mit Einstellungen und Auswahl gespeichert und lässt sich wieder öffnen.
 
+## WWWW – Weitwinkel-Stacking mit gelöstem Referenzbild
+Für einen einzelnen Stack (kein Mosaik). Ordner wie bei Sirils Standardskripten: ein Stack-Ordner mit `lights/` und je nach
+Variante `darks/`, `biases/`, `flats/`. Die Variante wird nach den vorhandenen Ordnern vorausgewählt:
+
+| Variante | Ordner | entspricht |
+|---|---|---|
+| Ohne DBF · nur Lights | lights | `OSC_Preprocessing_WithoutDBF.ssf` |
+| Mit DBF · Darks, Bias und Flats | lights, darks, biases, flats | `OSC_Preprocessing.ssf` |
+| Mit Flats und Bias · ohne Darks | lights, biases, flats | `OSC_Preprocessing_WithoutDark.ssf` |
+| Ohne Flats · nur Darks | lights, darks | `OSC_Preprocessing_WithoutFlat.ssf` |
+
+Ablauf: Master und Kalibrierung wie in den Standardskripten → Referenzbild (Standard: mittleres Bild) mit lokalem
+Astrometry.net lösen (Maßstab aus Brennweite/Pixelgröße, SIP, ganzes Bildfeld) → alle Bilder mit dieser Verzeichnung
+registrieren (`register -disto=file distortion.wcs`) → stacken mit der Geometrie des Referenzbilds (kein Drizzle, kein
+Crop, kein Spiegeln) → WCS des Referenzbilds in den Stack kopieren → `result_<Belichtungszeit>s.fit` und
+`wwww_<Datum>.log` im Stack-Ordner. Zwischendateien liegen in `process/` und `masters/`; ein früheres Ergebnis wird nie
+überschrieben (`_2`, `_3` …).
+Statt das Referenzbild für die Verzeichnung zu lösen, kann ein DDDD-Objektivprofil gewählt werden; scheitert dann das
+Lösen, entsteht der Stack trotzdem, nur ohne WCS.
+Brennweite und Pixelgröße ermittelt WWWW automatisch nach dem Kalibrieren: Brennweite aus DDDD, EXIF oder dem FITS-Kopf,
+Pixelgröße aus DDDD, dem FITS-Kopf (`XPIXSZ`, schreibt Siril beim Konvertieren) oder der Sensorbreite geteilt durch die
+Bildbreite. Die Felder dienen nur zum Überschreiben (0 = automatisch). Ohne Maßstab, oder wenn der Solve damit scheitert,
+löst WWWW blind über alle Maßstäbe (langsamer).
+Voraussetzung: lokales Astrometry.net in Siril eingerichtet (Einstellungen → Astrometrie).
+Die Vorlage `scripts/OSC_Preprocessing_WithoutDBF_RefWCS.ssf` mit `scripts/copy_ref_wcs.py` macht dasselbe nur für die
+Variante ohne DBF.
+
 ## Noch ungeprüft mit echten Daten (bitte beim ersten Lauf beobachten)
 - `register -disto=file` mit der selbst erzeugten `.wcs`, „bestes Bild“ (`-2pass` + `seqapplyreg`) mit `-disto`
   sowie Drizzle zusammen mit `-disto`.

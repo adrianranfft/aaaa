@@ -48,6 +48,14 @@ Collecting change for all real-data checks (see proposal). "from X n.m" names th
 - [ ] 6.5 Timing on one block of the Z 7II night: time per frame with 1 worker vs. auto, split into conversion / median / detection; report measured values only (from `ssss-parallel-detection` 4.3)
 - [ ] 6.6 False-positive rules of `ssss-false-positive-filters` on full nights beyond the 2026-12-13 crops (after its tasks 4.1–4.3 are done)
 
+## 6a. WWWW: wide-field stacking (change `wwww-widefield-stacking`)
+
+- [ ] 6a.1 One WWWW run per calibration variant (lights only; darks+biases+flats; biases+flats; darks only) on real data; result and log written, originals unchanged
+- [ ] 6a.2 Design D5: does `register -disto=file` undistort the frames? Compare catalogue star positions over the whole stack field with the copied WCS without SIP, with SIP, and against a fresh solve of the stack; check that CRPIX/pixel grid of the reference is unchanged. Set the default of „SIP übernehmen“ from the result
+- [ ] 6a.3 Distortion source „Objektivprofil (DDDD)“ with a Viltrox 16 mm profile; and a failed reference solve (e.g. cloudy frame as reference) still gives a stack without WCS
+- [ ] 6a.4 `LIVETIME` in Siril's stack header holds the total exposure (result name `result_<s>s.fit`)
+- [ ] 6a.5 Whether Siril's `pyscript` finds `scripts/copy_ref_wcs.py` from `scripts/OSC_Preprocessing_WithoutDBF_RefWCS.ssf`
+
 ## 7. Recording
 
 - [ ] 7.1 Record all PPPP/Siril outcomes in `specs/WFPPPP-Anforderungen.md` section 8 (was 3.9)
