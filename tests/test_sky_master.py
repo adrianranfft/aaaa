@@ -258,6 +258,42 @@ def _raw_files(tmp_path, n, name="raw"):
     return raw, files
 
 
+def test_solver_survives_undeletable_work_folder(tmp_path, monkeypatch):
+    """Windows keeps work/in while Siril stands in it: rmtree removes the files but not the folders.
+    Two solves in one session must not fail with WinError 183 (FileExistsError)."""
+    import shutil
+    from aaaa_common import lens_sidecar as LS
+    real_rmtree = shutil.rmtree
+
+    def windows_rmtree(path, ignore_errors=False, **kw):           # files go, folders stay
+        for root, _dirs, names in os.walk(path):
+            for n in names:
+                os.remove(os.path.join(root, n))
+        if not ignore_errors and os.path.isdir(path):
+            raise PermissionError(path)
+    raw, files = _raw_files(tmp_path, 3)
+    ref = _frame_truth(None, (60, 80), ra=100.0, dec=80.0, scale=0.0125)
+    r = SolveRunner(lambda k: S.shifted_wcs(ref, 60 * k), fail_tests=99)
+    LS.set_user(str(raw), projection="rectilinear")
+    monkeypatch.setattr(shutil, "rmtree", windows_rmtree)
+    sv = S.SkySolver(r, str(tmp_path / "sky"), quiet)
+    assert sv.solve({1: files[1]})[1]["solved"]
+    assert (tmp_path / "sky" / "work" / "in").is_dir()              # left behind, as on Windows
+    assert sv.solve({2: files[2]})[2]["solved"] and r.solves == 2
+    monkeypatch.setattr(shutil, "rmtree", real_rmtree)
+
+
+def test_fresh_dir_clears_leftovers(tmp_path):
+    from ssss.meteors import fresh_dir
+    d = tmp_path / "w"
+    (d / "in").mkdir(parents=True)
+    (d / "in" / "a.fit").write_bytes(b"x")
+    (d / "b.txt").write_text("y")
+    assert fresh_dir(str(d)) == str(d)
+    assert d.is_dir() and list(d.iterdir()) == []
+    assert fresh_dir(str(tmp_path / "new")) and (tmp_path / "new").is_dir()
+
+
 def test_solver_cache_skip_and_originals(tmp_path):
     from aaaa_common import lens_sidecar as LS
     raw, files = _raw_files(tmp_path, 6)

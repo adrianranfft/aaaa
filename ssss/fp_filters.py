@@ -21,6 +21,11 @@ from aaaa_common.imgops import as_cube, luminance, mad
 class FilterParams:
     static_radius: float = 30.0    # px: "same place" tolerance (perpendicular / centre distance)
     static_min: int = 3            # other frames at the same place -> artefact (2 lost 3 meteors, D10)
+    drift_radius: float = 60.0     # px: drifting star residue – centre distance to a trail of another frame ...
+    drift_window: int = 30         # ... within ± this many frames ...
+    drift_min: int = 2             # ... in at least this many other frames -> artefact (0 = rule off)
+    drift_max_len: float = 60.0    # px: only trails up to this length (residues are short) ...
+    drift_min_peak: float = 30.0   # ... and at least this bright (peak; residues of bright stars, faint meteors stay)
     along_base: float = 25.0       # px: neighbour-frame tolerance off the extended line ...
     along_slope: float = 0.05      # ... growing with the distance along the line (≈ tan 3°)
     along_angle: float = 4.0       # degrees: max. angle difference for a continuation
@@ -36,6 +41,23 @@ class FilterParams:
     double_dist: float = 20.0      # ... centre distance perpendicular to the line at most max(this, 4·width)
     ground_max: float = 0.5        # share of the axis outside the sky mask from which a trail is foreground
     sky_min: float = 0.2           # sky mask ignored when the sky covers less of the frame
+
+
+LEVEL_NAMES = ("vorsichtig", "normal", "streng")          # mild -> strict (change ssss-strictness-levels)
+LEVELS = {                                                 # measured: design of ssss-strictness-levels
+    "vorsichtig": FilterParams(drift_min_peak=60.0, static_min=4, contrast_min=0.4),
+    "normal": FilterParams(),
+    "streng": FilterParams(drift_min_peak=20.0, drift_max_len=100.0, drift_window=60, contrast_min=0.7),
+}
+
+
+def params_for(level):
+    """FilterParams of a strictness level; unknown or missing -> "normal"."""
+    return LEVELS.get(level or "normal", LEVELS["normal"])
+
+
+def level_name(level):
+    return level if level in LEVELS else "normal"
 
 
 # =============================================================================
@@ -257,6 +279,39 @@ def static_frames(trails, radius=30.0):
         same |= np.hypot(dx, dy) <= radius
         same &= fr != fr[i]
         out.append(int(len(np.unique(fr[same]))))
+    return out
+
+
+def drift_frames(trails, radius=60.0, window=30):
+    """
+    Drifting star residues (change ssss-drifting-star-residues): for every trail the number of OTHER frames
+    within ±window frames that hold a trail (any class) whose centre lies within `radius` of this trail's
+    centre. Residues of bright star groups move with the sky, so they are not at a fixed image position,
+    but they stay close for some minutes. -> list[int] in the order of trails
+    """
+    n = len(trails)
+    if n == 0:
+        return []
+    cell = max(1.0, float(radius))
+    grid = {}
+    cen = [_centre(t) for t in trails]
+    for i, (x, y) in enumerate(cen):
+        grid.setdefault((int(x // cell), int(y // cell)), []).append(i)
+    out = []
+    r2 = radius * radius
+    for i, (x, y) in enumerate(cen):
+        fi, gx, gy = trails[i].frame, int(x // cell), int(y // cell)
+        frames = set()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for j in grid.get((gx + dx, gy + dy), ()):
+                    fj = trails[j].frame
+                    if fj == fi or abs(fj - fi) > window:
+                        continue
+                    ox, oy = cen[j]
+                    if (ox - x) ** 2 + (oy - y) ** 2 < r2:
+                        frames.add(fj)
+        out.append(len(frames))
     return out
 
 

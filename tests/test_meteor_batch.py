@@ -1,5 +1,6 @@
 """Batch pipeline of SSSS (ssss/raw_batch.py) without Siril: a fake runner writes synthetic 'registered' frames."""
 import glob
+import json
 import os
 import re
 import sys
@@ -152,6 +153,20 @@ def test_batch_run_resume_and_originals(tmp_path):
     M.build_master_from_crops(trails, out, log=lambda *_: None)
     m = read_fits(out)[0]
     assert m.shape == (3, H, W) and m[0, 70, 75] > 0.02
+
+
+def test_batch_timings_stored(tmp_path):
+    raw = _raws(tmp_path, 22)
+    br = _run(tmp_path, raw, FakeRunner(raw))
+    _trails, _shape, state = br.run()
+    times = [b["times"] for b in state["batches"].values()]
+    assert len(times) == 3
+    for t in times:
+        assert set(t) == {"convert", "median", "detect", "total", "frames", "workers"}
+        assert all(t[k] is not None and t[k] >= 0 for k in ("convert", "median", "detect", "total"))
+        assert t["frames"] >= 3 and t["workers"] >= 1
+    with open(os.path.join(br.work, "state.json"), encoding="utf-8") as fh:   # survives a restart (stored)
+        assert all("times" in b for b in json.load(fh)["batches"].values())
 
 
 def test_overlap_frame_reported_once(tmp_path):

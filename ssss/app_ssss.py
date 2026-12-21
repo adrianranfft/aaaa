@@ -16,6 +16,7 @@ import numpy as np
 
 from aaaa_common import ui_common as U
 from aaaa_common import i18n
+from ssss import fp_filters as F
 from ssss import meteors as M
 from aaaa_common.i18n import _, LANGUAGES
 from aaaa_common.imgops import is_dummy, read_fits, write_fits
@@ -54,6 +55,17 @@ PFIELDS2 = [("width_factor", "Breitenfaktor (× FWHM)", float,
              "Mindestlänge am Himmel in Grad. Braucht den Abbildungsmaßstab (Pixelgröße und Brennweite aus "
              "FITS-Header oder EXIF). 0 = die Mindestlänge in Pixeln gilt.")]
 PROJ_TXT = {"auto": "", "normal": "rectilinear", "Fisheye": "fisheye"}
+STRICT_TIP = ("Wie streng SSSS Spuren als Fehltreffer aussortiert (Artefakte, Sternreste). Wirkt nur auf die "
+              "Einordnung und Vorauswahl, nicht auf die Erkennung; aussortierte Spuren bleiben in ihren Reitern. "
+              "Beim Umstellen wird ein geladenes Projekt sofort neu eingeordnet, ohne neue Erkennung; "
+              "Bestätigungen, Ablehnungen und von Hand gesetzte Klassen bleiben.\n"
+              "vorsichtig: weniger aussortiert, mehr Nachkontrolle.\n"
+              "normal: Standard.\n"
+              "streng: mehr aussortiert, Risiko, Sternschnuppen zu verlieren.\n"
+              "Gemessen an zwei geprüften Nächten (Geminiden 13./14.12.2026, Nikon Z 7II), gegenüber dem "
+              "ungefilterten Lauf: vorsichtig sortiert 147 + 48 Fehltreffer aus, 0 Meteore verloren, 34 + 41 "
+              "Spuren mehr zu prüfen als normal; normal 188 + 49, 0 verloren; streng 207 + 89, 1 von 253 "
+              "bestätigten Meteoren verloren.")
 LENS_FOCAL_TIP = ("Brennweite des Objektivs für diesen Bilderordner, wenn EXIF falsch ist (z. B. manuelles Objektiv). "
                   "Gemeint ist der Maßstab in der Bildmitte, bei Fisheyes oft nicht die Nennbrennweite. "
                   "0 = automatisch: gemessener Wert aus dem Plate-Solve, sonst EXIF. Wird in aaaa_lens.json "
@@ -99,10 +111,11 @@ Auflösung eingeblendet.
 
 Reiter
 Die Liste ist nach Klassen aufgeteilt, in Klammern steht die Anzahl. „Kandidaten“ enthält die noch nicht \
-bestätigten Meteore, „Bestätigt“ die mit M markierten – sie müssen nicht erneut geprüft werden. \
-„Angewählt“ zeigt alles, was in den Master kommt, „Alle“ jede Spur.
+geprüften Meteore, „Bestätigt“ die mit M markierten, „Abgelehnt“ die mit U abgewählten – beide müssen nicht \
+erneut geprüft werden. „Angewählt“ zeigt alles, was in den Master kommt, „Alle“ jede Spur.
 Vorgehen: zuerst Satellit, Flugzeug und unsicher durchsehen und übersehene Meteore mit M übernehmen, dann im \
-Reiter „Kandidaten“ Treffer mit M markieren und Fehltreffer mit U abwählen. Es gibt keine Umschalttaste: ein \
+Reiter „Kandidaten“ Treffer mit M markieren und Fehltreffer mit U abwählen. Ist „Kandidaten“ leer, ist alles \
+geprüft. Es gibt keine Umschalttaste: ein \
 zweites M ändert nichts, nur U nimmt die Markierung zurück. Eine geänderte Spur bleibt sichtbar, bis der Reiter \
 gewechselt wird. „Klasse ändern“ hebt die Bestätigung auf; „Nur Meteore“ und „Nur Strom“ lassen bestätigte \
 Meteore angewählt.
@@ -116,10 +129,16 @@ Satellit: dieselbe Spur auch im Nachbarbild (oder zwei Bilder weiter) oder quer 
 Flugzeug: gestrichelt, periodische Helligkeit, Doppellinie (Positionslichter) oder rot und im \
 Nachbarbild bzw. mit Blinklicht.
 unsicher: beide Enden am Bildrand, oder das ganze Bild ist aufgehellt (Lampe, Scheinwerfer).
-Artefakt: kein bewegtes Licht – dieselbe Stelle in mindestens 3 anderen Bildern (Horizont, Sternreste) oder \
-unscharf wie eine Wolke („unscharf (Wolke/Dunst)“).
+Artefakt: kein bewegtes Licht – dieselbe Stelle in mindestens 3 anderen Bildern (Horizont, Sternreste), \
+kurze Sternreste, die mit dem Himmel wandern und in den Bildern davor und danach nahe beieinander \
+wiederkehren (Plejaden, Oriongürtel: „Sternreste – wandert mit dem Himmel“), oder unscharf wie eine Wolke \
+(„unscharf (Wolke/Dunst)“).
 Hinweise „Blinklicht?“ und „rot – Flugzeug?“ ändern die Klasse nicht.
 SSSS verwirft keine Spur wegen ihrer Klasse; nur die Vorauswahl hängt davon ab.
+Strenge (vorsichtig / normal / streng) legt fest, wie streng diese Regeln aussortieren. Beim Umstellen wird \
+ein geladenes Projekt sofort neu eingeordnet, ohne neue Erkennung; Bestätigungen (M), Ablehnungen (U) und von \
+Hand gesetzte Klassen bleiben erhalten. vorsichtig = weniger aussortiert, mehr Nachkontrolle; streng = mehr \
+aussortiert, Risiko, Sternschnuppen zu verlieren. Die gemessenen Zahlen stehen im Tooltip.
 
 Spalte „Master“
 ☑ = die Spur kommt in den Meteor-Master, und ihr Bild liegt in meteors/meteor_frames.
@@ -248,6 +267,13 @@ class MeteorWindow:
         self.v_shower = tk.StringVar(value=p0.shower)
         ttk.Combobox(par, textvariable=self.v_shower, state="readonly", width=16,
                      values=list(M.SHOWERS)).grid(row=2, column=1, columnspan=2, sticky="w", pady=4)
+        sf = ttk.Frame(par)
+        sf.grid(row=2, column=3, sticky="w")
+        U.help_label(sf, "Strenge", STRICT_TIP, row=0, column=0, sticky="w", padx=(10, 4))
+        self.cb_strict = ttk.Combobox(sf, state="readonly", width=11, values=[_(n) for n in F.LEVEL_NAMES])
+        self.cb_strict.current(F.LEVEL_NAMES.index("normal"))
+        self.cb_strict.grid(row=0, column=1, sticky="w")
+        self.cb_strict.bind("<<ComboboxSelected>>", lambda _e: self._on_strictness())
         U.help_label(par, "Kerne (0 = auto)", "Wie viele Bilder gleichzeitig ausgewertet werden. 0 = automatisch: "
                                               "Prozessorkerne − 1, begrenzt durch den freien Arbeitsspeicher "
                                               "(etwa 2,5 GB pro Kern bei 45 MP). 1 = nacheinander.",
@@ -324,7 +350,7 @@ class MeteorWindow:
             self.nb.add(ttk.Frame(self.nb, height=1), text=_(title))
         self.nb.pack(fill="x")
         self.nb.bind("<<NotebookTabChanged>>", lambda _e: self._tab_changed())
-        U.tip(self.nb, "Spuren nach Klasse. „Kandidaten“: noch nicht bestätigt, „Bestätigt“: mit M bestätigt. "
+        U.tip(self.nb, "Spuren nach Klasse. „Kandidaten“: noch nicht geprüft, „Bestätigt“: mit M bestätigt, „Abgelehnt“: mit U abgewählt. "
                        "Strg+Tab / Strg+Shift+Tab wechselt den Reiter.")
         tf = ttk.Frame(lf)
         tf.pack(fill="both", expand=True)
@@ -512,14 +538,14 @@ class MeteorWindow:
             return
         self._store_lens()
         p = self._params()
-        workers, mem_budget = self.nf_workers.get(0), self._mem_budget()
+        workers, mem_budget, level = self.nf_workers.get(0), self._mem_budget(), self._strictness()
 
         def job(w):
             files, ref, wcs, sky, hdr, out_dir, name = self._inputs()
             w.log(_("{n} Bilder, Vergleichsbild: {r}", n=len(files), r=_("Median")))
             trails, ref = M.detect(files, ref, p, sky, wcs, w.log, w.progress, seq_path=self._seq_for(files),
                                    preview_dir=os.path.join(out_dir, "previews"), workers=workers,
-                                   cancel=w.cancel.is_set, mem_budget=mem_budget)
+                                   cancel=w.cancel.is_set, mem_budget=mem_budget, level=level)
             if w.cancel.is_set():
                 from aaaa_common.siril_adapter import Cancelled
                 raise Cancelled()
@@ -560,6 +586,7 @@ class MeteorWindow:
         p = self._params()
         size, overlap, register = self.nf_batch.get(40), self.nf_overlap.get(4), self.v_register.get()
         workers, prefetch, mem_budget = self.nf_workers.get(0), self.v_prefetch.get(), self._mem_budget()
+        level = self._strictness()
         if not restart and not self._confirm_replace(d):
             return
         self._store_lens()
@@ -570,7 +597,7 @@ class MeteorWindow:
             r = SirilRunner(self.siril, w.log, w.progress)
             r.cancel = w.cancel
             br = BatchRun(r, d, out_dir, p, size, overlap, log=w.log, progress=w.progress, register=register,
-                          workers=workers, prefetch=prefetch, mem_budget=mem_budget)
+                          workers=workers, prefetch=prefetch, mem_budget=mem_budget, level=level)
             kind, n_done, n_all = br.status()
             if kind == "mismatch" and not restart:
                 return "mismatch", br
@@ -703,9 +730,52 @@ class MeteorWindow:
                 RT.unmark(t)
         self._changed(ts)
 
+    # ------------------------------------------------------------------ strictness
+    def _strictness(self):
+        i = self.cb_strict.current()
+        return F.LEVEL_NAMES[i] if 0 <= i < len(F.LEVEL_NAMES) else "normal"
+
+    def _set_strictness(self, level):
+        self.cb_strict.current(F.LEVEL_NAMES.index(F.level_name(level)))
+
+    def _run_shape(self):
+        """(image shape, classification parameters) of the loaded run, or (None, params)."""
+        if self.batch is not None:
+            return self.batch.stored_run()
+        if self.ref is not None:
+            return tuple(self.ref.shape[-2:]), self._params()
+        return None, self._params()
+
+    def _on_strictness(self):
+        """Level changed: re-classify the loaded project at once, without a new detection (D4)."""
+        level = self._strictness()
+        if not self.trails or self.worker.busy():
+            return
+        shape, p = self._run_shape()
+        if not shape:
+            self.logp.write(_("Strenge: {s} – gilt für die nächste Erkennung (Bildgröße des Laufs unbekannt, "
+                              "Projekt nicht neu eingeordnet).", s=_(level)))
+            self._schedule_sync()
+            return
+        wcs = None
+        if self.v_wcs.get().strip() and os.path.isfile(self.v_wcs.get().strip()):
+            from astropy.io import fits
+            from astropy.wcs import WCS
+            wcs = WCS(fits.getheader(self.v_wcs.get().strip()), naxis=2)
+        n = M.reclassify(self.trails, shape, p, level, wcs)
+        n_met = sum(1 for t in self.trails if t.cls == "meteor" and t.selected and not RT.is_confirmed(t))
+        self.logp.write(_("Strenge: {s} – {n} Spuren neu eingeordnet, {k} Kandidaten.", s=_(level), n=n, k=n_met))
+        self._crop_cache.clear()
+        self._tab_titles()
+        self._fill()
+        self._ov_draw()
+        self._schedule_sync()
+
     def _select_where(self, cond):
         for t in self.trails:
-            t.selected = bool(cond(t)) or RT.is_confirmed(t)      # confirmed meteors stay selected
+            on = bool(cond(t)) or RT.is_confirmed(t)                # confirmed meteors stay selected
+            if on != t.selected:
+                RT.set_selected(t, on)                              # user decision, survives re-classifying
         self._changed(self.trails)
 
     def _set_cls(self):
@@ -716,6 +786,12 @@ class MeteorWindow:
             RT.unconfirm(t)
             t.cls = c
             t.selected = c == "meteor"
+            t.extra["manual_cls"] = True                           # kept by a re-classification
+            t.extra.pop("picked", None)
+            if c == "meteor":
+                t.extra.pop("rejected", None)
+            else:
+                t.extra["rejected"] = True                         # set by hand to another class: not a meteor
         self._changed(ts)
 
     def _goto(self, iid):
@@ -833,7 +909,8 @@ class MeteorWindow:
             created_with="SSSS", name=self.name,
             input=dict(kind="raw" if raw else "folder", folder=os.path.dirname(os.path.abspath(self.out_dir)),
                        wcs=self.v_wcs.get().strip()),
-            params=asdict(self._params()), workers=self.nf_workers.get(0), mem_budget=self.nf_mem.get(55),
+            params=asdict(self._params()), strictness=self._strictness(),
+            workers=self.nf_workers.get(0), mem_budget=self.nf_mem.get(55),
             batch=dict(size=self.nf_batch.get(40), overlap=self.nf_overlap.get(4),
                        register=bool(self.v_register.get()), prefetch=bool(self.v_prefetch.get())),
             master=dict(mode=self.v_mode.get(), ref=self.v_ref.get().strip(), plan=self._plan_mode()),
@@ -894,6 +971,7 @@ class MeteorWindow:
         for key, nf in self.nf.items():
             nf.set(getattr(p, key))
         self.v_shower.set(p.shower)
+        self._set_strictness(SP.strictness(d))
         self.nf_workers.set(int(d.get("workers", 0)))
         self.nf_mem.set(int(d.get("mem_budget", 55)))
         self.nf_batch.set(int(b.get("size", 40)))
@@ -992,7 +1070,7 @@ class MeteorWindow:
                     batch=self.nf_batch.get(40), overlap=self.nf_overlap.get(4),
                     nf={k: nf.get(0) for k, nf in self.nf.items()}, sel=self.tv.selection(),
                     focal=self.nf_focal.get(0.0), proj=self.cb_proj.current(), lens=self._lens_choice(),
-                    plan=self._plan_mode())
+                    plan=self._plan_mode(), strict=self._strictness())
         i18n.set_language(lang)
         cfg = U.load_config()
         cfg["language"] = lang
@@ -1017,6 +1095,7 @@ class MeteorWindow:
         self.cb_proj.current(max(0, keep["proj"]))
         self._set_lens_choice(keep["lens"])
         self._set_plan_mode(keep["plan"])
+        self._set_strictness(keep["strict"])
         self.worker.logp = self.logp
         self._fill()
         sel = [s for s in keep["sel"] if self.tv.exists(s)]

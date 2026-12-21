@@ -233,7 +233,8 @@ def load_labels(project_file):
     """User verdicts from an SSSS project -> {crop file name: MET | NOT}.
 
     Confirmed (key M) = meteor. A deselected, unconfirmed trail of class "meteor" was rejected in the
-    meteor tab (key U) = not a meteor. Everything else carries no verdict (other tabs start deselected)."""
+    meteor tab (key U) = not a meteor, as is any trail with extra["rejected"] (change ssss-strictness-levels).
+    Everything else carries no verdict (other tabs start deselected)."""
     with open(project_file, encoding="utf-8") as fh:
         d = json.load(fh)
     out = {}
@@ -244,7 +245,7 @@ def load_labels(project_file):
             continue
         if ex.get("confirmed"):
             out[name] = MET
-        elif t.get("cls") == "meteor" and not t.get("selected"):
+        elif ex.get("rejected") or (t.get("cls") == "meteor" and not t.get("selected")):
             out[name] = NOT
     return out
 

@@ -104,3 +104,68 @@ def test_star_residue_skipped_without_star_share():
     tr = [_t(0, 1000, 1000, 1100, 1050, fill=0.2)]   # unregistered reference: no star_share stored
     _run(tr)
     assert tr[0].cls == "meteor"
+
+
+# ---------------------------------------------------------------- drifting star residues (ssss-drifting-star-residues)
+
+def _residues(frames=(100, 104, 109), length=25, peak=300.0):
+    tr = [_t(f, 1000 + 10 * k, 1000 + 8 * k, 1000 + 10 * k + length, 1000 + 8 * k + 3)
+          for k, f in enumerate(frames)]
+    for t in tr:
+        t.peak = peak                                            # residues of bright stars are bright
+    return tr
+
+
+def _no_static():
+    from ssss import fp_filters as F
+    return F.FilterParams(static_min=99)                         # four trails this close are also "same place"
+
+
+def test_drifting_residue_is_artefact():
+    tr = _residues()
+    _run(tr)
+    assert all((t.cls, t.note, t.selected) == ("artefakt", "Sternreste – wandert mit dem Himmel", False) for t in tr)
+    assert all(t.extra["drift_frames"] == 2 for t in tr)
+
+
+def test_same_spot_much_later_is_no_residue():
+    tr = _residues(frames=(100, 400))
+    _run(tr)
+    assert all(t.cls == "meteor" and t.extra["drift_frames"] == 0 for t in tr)
+
+
+def test_meteor_alone_keeps_class():
+    tr = _residues() + [_t(104, 2000, 300, 2040, 330)]
+    _run(tr)
+    lone = [t for t in tr if t.x0 == 2000][0]
+    assert lone.cls == "meteor" and lone.selected and lone.extra["drift_frames"] == 0
+
+
+def test_long_trail_not_a_drifting_residue():
+    tr = _residues(frames=(100, 104, 109, 112))
+    tr[1].x1, tr[1].y1 = tr[1].x0 + 70, tr[1].y0 + 3           # 71 px: longer than drift_max_len,
+    tr[1].length = math.hypot(70, 3) + 1                         # centre stays within the radius
+    M.classify(tr, SHAPE, M.Params(), fp=_no_static())
+    assert tr[1].extra["drift_frames"] == 3 and tr[1].cls == "meteor"
+    assert tr[0].cls == "artefakt"
+
+
+def test_confirmed_meteor_keeps_class_among_residues():
+    tr = _residues(frames=(100, 104, 109, 112))
+    tr[0].extra["confirmed"] = True
+    tr[0].cls = "meteor"
+    M.classify(tr, SHAPE, M.Params(), fp=_no_static())
+    assert tr[0].cls == "meteor" and tr[1].cls == "artefakt"
+
+
+def test_faint_trail_not_a_drifting_residue():
+    tr = _residues(peak=12.0)                                    # like the faint meteors DSC_4402 / DSC_2531
+    _run(tr)
+    assert all(t.cls == "meteor" and t.extra["drift_frames"] == 2 for t in tr)
+
+
+def test_drift_rule_switched_off():
+    from ssss import fp_filters as F
+    tr = _residues()
+    M.classify(tr, SHAPE, M.Params(), fp=F.FilterParams(drift_min=0))
+    assert all(t.cls == "meteor" and t.extra["drift_frames"] == 0 for t in tr)

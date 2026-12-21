@@ -41,7 +41,7 @@ Collecting change for all real-data checks (see proposal). "from X n.m" names th
 
 ## 6. SSSS: meteor detection
 
-- [ ] 6.1 Run on the real Geminid series and tune thresholds against the user's meteor folders: hit rate (meteors found) and precision (share of real meteors in class "meteor") per night and camera (from `meteors-tool` 3.2)
+- [ ] 6.1 Run on the real Geminid series and tune thresholds against the user's meteor folders with `python -m ssss.benchmark` (change `ssss-detection-benchmark`; tuning: 2026-12-14 Z 7II, 2026-12-13 Z 7II; control: 2026-12-15 Z 7II, 2026-12-14 Z 5II): hit rate (meteors found) and precision (share of real meteors in class "meteor") per night and camera (from `meteors-tool` 3.2)
 - [ ] 6.2 Measure memory and runtime at 2000–3000 frames (from `meteors-tool` 3.3; was 3.5 here)
 - [ ] 6.3 Reference choice on the Z 7II night 2026-12-13 (1795 frames) and first batches register (from `ssss-raw-batch-detection` 7.5)
 - [ ] 6.4 Run of the whole Z 7II night 2026-12-13 without registration: batches, trails, meteor frames folder (from `ssss-raw-batch-detection` 8.5)

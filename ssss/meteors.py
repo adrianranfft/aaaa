@@ -509,7 +509,8 @@ def star_mask_from(ref_lum, level):
 
 def classify(trails, shape, p: Params, wcs=None, border=0, fp=None):
     """
-    Assign classes (order of design D9, change ssss-false-positive-filters). trails: list of Trail (all
+    Assign classes (order of design D9, change ssss-false-positive-filters; drifting star residues right
+    after the static test, change ssss-drifting-star-residues). trails: list of Trail (all
     images). border: px excluded at the image edge. fp: ssss.fp_filters.FilterParams (default values).
     Measures missing on a trail (older states) skip their rule. A confirmed meteor (key M) keeps its class.
     """
@@ -521,6 +522,7 @@ def classify(trails, shape, p: Params, wcs=None, border=0, fp=None):
     def at_edge(x, y):
         return x < mx or y < my or x > W - 1 - mx or y > H - 1 - my
     static = F.static_frames(trails, fp.static_radius)
+    drift = F.drift_frames(trails, fp.drift_radius, fp.drift_window) if fp.drift_min > 0 else [0] * len(trails)
     double = F.double_lines(trails, fp)
     red_med = F.run_red_median(trails)
     levels = {}
@@ -537,6 +539,7 @@ def classify(trails, shape, p: Params, wcs=None, border=0, fp=None):
         x = t.extra
         n = x["static_frames"]
         x["frame_level"] = flevel.get(t.frame)
+        x["drift_frames"] = drift[i]
         if x.get("confirmed"):
             continue
         e0, e1 = at_edge(t.x0, t.y0), at_edge(t.x1, t.y1)
@@ -554,6 +557,9 @@ def classify(trails, shape, p: Params, wcs=None, border=0, fp=None):
         t.note = ""
         if n >= fp.static_min:
             t.cls, t.note = "artefakt", f"gleiche Stelle in {n} Bildern"
+        elif (fp.drift_min > 0 and drift[i] >= fp.drift_min and t.length <= fp.drift_max_len
+              and t.peak >= fp.drift_min_peak):
+            t.cls, t.note = "artefakt", "Sternreste – wandert mit dem Himmel"
         elif con is not None and con < fp.contrast_min:
             t.cls, t.note = "artefakt", "unscharf (Wolke/Dunst)"
         elif (x.get("star_share") is not None and x.get("fill") is not None
@@ -927,10 +933,58 @@ def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_di
     return trails
 
 
-def finish(trails, shape, p: Params, wcs=None):
-    """Classify, number and preselect trails of a whole series."""
+def classify_level(trails, shape, p: Params, level="normal", wcs=None, border=None):
+    """
+    Classify with a strictness level (change ssss-strictness-levels, design D2), anchored at "normal":
+    "normal" is the plain classification with the default thresholds. A stricter level may only take more
+    trails out of the class meteor (a trail "normal" sorted out keeps that class); a milder level may only
+    keep more (a meteor of "normal" stays a meteor). The rules interact, so thresholds alone would not
+    guarantee this order. -> trails
+    """
+    from ssss import fp_filters as F
+    border = limits(p).erode if border is None else border
+    level = F.level_name(level)
+    classify(trails, shape, p, wcs, border=border, fp=F.params_for("normal"))
+    if level == "normal":
+        return trails
+    anchor = [(t.cls, t.note) for t in trails]
+    classify(trails, shape, p, wcs, border=border, fp=F.params_for(level))
+    stricter = F.LEVEL_NAMES.index(level) > F.LEVEL_NAMES.index("normal")
+    for t, (c, n) in zip(trails, anchor):
+        if t.extra.get("confirmed"):
+            continue
+        if (c != "meteor") if stricter else (c == "meteor" and t.cls != "meteor"):
+            t.cls, t.note = c, n
+    return trails
+
+
+def reclassify(trails, shape, p: Params, level="normal", wcs=None):
+    """
+    Re-classify a reviewed project with a strictness level without a new detection (design D3/D4).
+    Review decisions stay: confirmed trails and manual classes keep their class, rejected trails are never
+    selected, trails picked by hand stay selected. Older projects: a deselected, unconfirmed meteor-class
+    trail counts as rejected. -> number of trails whose class changed
+    """
+    for t in trails:
+        x = t.extra
+        if t.cls == "meteor" and not t.selected and not x.get("confirmed"):
+            x["rejected"] = True
+    manual = {i: (t.cls, t.note) for i, t in enumerate(trails) if t.extra.get("manual_cls")}
+    before = [t.cls for t in trails]
+    classify_level(trails, shape, p, level, wcs)
+    for i, (c, n) in manual.items():
+        trails[i].cls, trails[i].note = c, n
+    for t in trails:
+        x = t.extra
+        t.selected = bool(x.get("confirmed") or x.get("picked")
+                          or (t.cls == "meteor" and not x.get("rejected")))
+    return sum(1 for t, c in zip(trails, before) if t.cls != c)
+
+
+def finish(trails, shape, p: Params, wcs=None, level="normal"):
+    """Classify (with the strictness level), number and preselect trails of a whole series."""
     trails.sort(key=lambda t: (t.frame, t.x0, t.y0))
-    classify(trails, shape, p, wcs, border=limits(p).erode)
+    classify_level(trails, shape, p, level, wcs)
     for i, t in enumerate(trails, start=1):
         t.id = i
         t.selected = t.cls == "meteor" or bool(t.extra.get("confirmed"))
@@ -938,7 +992,7 @@ def finish(trails, shape, p: Params, wcs=None):
 
 
 def detect(files, ref=None, p: Params | None = None, sky=None, wcs=None, log=print, progress=None, seq_path=None,
-           preview_dir=None, workers=1, cancel=None, mem_budget=None):
+           preview_dir=None, workers=1, cancel=None, mem_budget=None, level="normal"):
     """
     files: registered images (FITS) · ref: reference image (C,H,W) or None (median)
     sky: bool mask (H, W) sky or None · wcs: astropy WCS in the same geometry
@@ -976,7 +1030,7 @@ def detect(files, ref=None, p: Params | None = None, sky=None, wcs=None, log=pri
     if ctx.stats.get("width"):
         log(f"{ctx.stats['width']} Kandidaten wegen zu großer Breite verworfen")
     log(mem.report())
-    finish(trails, shape, ctx.p, wcs)
+    finish(trails, shape, ctx.p, wcs, level=level)
     return trails, ref
 
 
@@ -1099,6 +1153,24 @@ def link_or_copy(src, dst):
         os.link(src, dst)
     except OSError:
         shutil.copy2(src, dst)
+
+
+def fresh_dir(path):
+    """
+    Empty working folder at path. rmtree may leave the folder (or locked files) behind on Windows, e.g. while
+    Siril still has it as its working directory; then the folder is reused and its leftovers are removed
+    one by one (best effort). -> path
+    """
+    import shutil
+    shutil.rmtree(path, ignore_errors=True)
+    os.makedirs(path, exist_ok=True)
+    for name in os.listdir(path):
+        p = os.path.join(path, name)
+        try:
+            shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+        except OSError:
+            pass
+    return path
 
 
 MANIFEST = ".ssss_manifest.json"

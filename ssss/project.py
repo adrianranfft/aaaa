@@ -104,6 +104,12 @@ def save(path, data):
     return path
 
 
+def strictness(d):
+    """Strictness level of a project (change ssss-strictness-levels); missing or unknown -> "normal"."""
+    from ssss.fp_filters import level_name
+    return level_name(d.get("strictness"))
+
+
 def load(path):
     """Read a project; returns the dict with absolute paths. Raises ProjectError."""
     try:

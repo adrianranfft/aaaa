@@ -420,10 +420,10 @@ class SkySolver:
         todo = {f: s for f, s in sources.items() if self._cached(s) is None}
         if todo:
             self.log(f"Plate-Solve: {len(todo)} Bild(er), {len(sources) - len(todo)} aus dem Speicher")
-        work = self.work = os.path.join(self.dir, "work")
-        shutil.rmtree(work, ignore_errors=True)
+        from ssss.meteors import fresh_dir
+        work = self.work = fresh_dir(os.path.join(self.dir, "work"))
         in_dir, conv = os.path.join(work, "in"), os.path.join(work, "conv")
-        os.makedirs(in_dir)
+        os.makedirs(in_dir, exist_ok=True)
         try:
             fits_in = {f: s for f, s in todo.items() if s.lower().endswith((".fit", ".fits", ".fts"))}
             raw_in = {f: s for f, s in todo.items() if f not in fits_in}
@@ -454,8 +454,16 @@ class SkySolver:
                                                             solved=False, method=METHOD)
                     self._save()
         finally:
+            self._leave()
             shutil.rmtree(work, ignore_errors=True)
         return {f: self._cached(s) for f, s in sources.items()}
+
+    def _leave(self):
+        """Move Siril's working directory out of work/, otherwise Windows cannot delete the folder."""
+        try:
+            self.r.run(C.cd(self.dir))
+        except Exception:  # noqa: BLE001 – best effort, also after a cancel
+            pass
 
     def _solve_one(self, f, src, path, keep):
         folder = os.path.dirname(src)

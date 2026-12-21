@@ -125,3 +125,13 @@ def test_recent_list(tmp_path):
     assert len(set(cfg[SP.RECENT_KEY])) == len(cfg[SP.RECENT_KEY])
     os.remove(files[5])
     assert os.path.abspath(files[5]) not in SP.recent(cfg)
+
+
+def test_strictness_stored_and_old_project_normal(tmp_path):
+    """Change ssss-strictness-levels: key `strictness`, missing -> "normal", version unchanged."""
+    p = SP.save(str(tmp_path / SP.PROJECT_FILE), dict(created_with="SSSS", name="t", input=dict(kind="raw", folder=str(tmp_path)), trails=[], strictness="streng"))
+    d = SP.load(p)
+    assert SP.strictness(d) == "streng" and d["version"] == SP.VERSION == 1
+    p = SP.save(str(tmp_path / SP.PROJECT_FILE), dict(created_with="SSSS", name="t", input=dict(kind="raw", folder=str(tmp_path)), trails=[]))
+    assert SP.strictness(SP.load(p)) == "normal"
+    assert SP.strictness(dict(strictness="unbekannt")) == "normal"

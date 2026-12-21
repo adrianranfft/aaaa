@@ -239,3 +239,11 @@ def test_star_share_none_without_trail_pixels():
     rng = np.random.default_rng(11)
     lum = _noise(rng, (100, 100))
     assert F.star_share(lum, _t(0, 10, 50, 90, 50), np.ones(lum.shape, bool), grow=2) is None
+
+
+def test_drift_frames_window_and_same_frame():
+    tr = [_t(100, 1000, 1000, 1020, 1005), _t(104, 1020, 1010, 1040, 1015), _t(109, 1040, 1020, 1060, 1025),
+          _t(400, 1000, 1000, 1020, 1005),                     # same spot, much later
+          _t(100, 1030, 1000, 1050, 1005)]                     # same frame: does not count
+    assert F.drift_frames(tr, 60, 30) == [2, 2, 2, 0, 2]
+    assert F.drift_frames([], 60, 30) == []

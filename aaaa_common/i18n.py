@@ -631,6 +631,13 @@ EN = {
     'Sterne ausblenden ab (σ)': 'Mask stars above (σ)',
     'Sterne trennen (StarNet)': 'Separate stars (StarNet)',
     'Strom': 'Shower',
+    'Strenge': 'Strictness',
+    'vorsichtig': 'cautious',
+    'normal': 'normal',
+    'streng': 'strict',
+    'Wie streng SSSS Spuren als Fehltreffer aussortiert (Artefakte, Sternreste). Wirkt nur auf die Einordnung und Vorauswahl, nicht auf die Erkennung; aussortierte Spuren bleiben in ihren Reitern. Beim Umstellen wird ein geladenes Projekt sofort neu eingeordnet, ohne neue Erkennung; Bestätigungen, Ablehnungen und von Hand gesetzte Klassen bleiben.\nvorsichtig: weniger aussortiert, mehr Nachkontrolle.\nnormal: Standard.\nstreng: mehr aussortiert, Risiko, Sternschnuppen zu verlieren.\nGemessen an zwei geprüften Nächten (Geminiden 13./14.12.2026, Nikon Z 7II), gegenüber dem ungefilterten Lauf: vorsichtig sortiert 147 + 48 Fehltreffer aus, 0 Meteore verloren, 34 + 41 Spuren mehr zu prüfen als normal; normal 188 + 49, 0 verloren; streng 207 + 89, 1 von 253 bestätigten Meteoren verloren.': 'How strictly SSSS sorts out trails as false hits (artefacts, star residues). Only affects the classification and preselection, not the detection; sorted-out trails stay in their tabs. Changing it re-classifies a loaded project at once, without a new detection; confirmations, rejections and classes set by hand stay.\ncautious: less sorted out, more to review.\nnormal: default.\nstrict: more sorted out, risk of losing shooting stars.\nMeasured on two reviewed nights (Geminids 13/14 Dec 2026, Nikon Z 7II), compared with the unfiltered run: cautious sorts out 147 + 48 false hits, 0 meteors lost, 34 + 41 more trails to review than normal; normal 188 + 49, 0 lost; strict 207 + 89, 1 of 253 confirmed meteors lost.',
+    'Strenge: {s} – gilt für die nächste Erkennung (Bildgröße des Laufs unbekannt, Projekt nicht neu eingeordnet).': 'Strictness: {s} – applies to the next detection (image size of the run unknown, project not re-classified).',
+    'Strenge: {s} – {n} Spuren neu eingeordnet, {k} Kandidaten.': 'Strictness: {s} – {n} trails re-classified, {k} candidates.',
     'Stützpunkte je Zeile': 'Samples per row',
     'Stützpunkte nur im Himmel': 'Samples in sky only',
     'Suche Spuren …': 'Searching trails …',
@@ -805,20 +812,22 @@ EN = {
     'Abwählen (U)': 'Deselect (U)',
     'Kandidaten': 'Candidates',
     'Bestätigt': 'Confirmed',
+    'Abgelehnt': 'Rejected',
     'Angewählt': 'Selected',
     'Alle': 'All',
     'kein Master': 'no master',
     'bestätigt': 'confirmed',
     'Grün = die Spur kommt in den Meteor-Master, rot = nicht.': 'Green = the trail goes into the meteor master, red = it does not.',
-    'Spuren nach Klasse. „Kandidaten“: noch nicht bestätigt, „Bestätigt“: mit M bestätigt. '
+    'Spuren nach Klasse. „Kandidaten“: noch nicht geprüft, „Bestätigt“: mit M bestätigt, „Abgelehnt“: mit U abgewählt. '
     'Strg+Tab / Strg+Shift+Tab wechselt den Reiter.':
-        'Trails by class. "Candidates": not yet confirmed, "Confirmed": confirmed with M. '
+        'Trails by class. "Candidates": not yet reviewed, "Confirmed": confirmed with M, "Rejected": deselected with U. '
         'Ctrl+Tab / Ctrl+Shift+Tab switches the tab.',
     'Spur(en)': 'trail(s)',
     'quer durchs Bild': 'across the frame',
     'Artefakt': 'Artefact',
     'unscharf (Wolke/Dunst)': 'unsharp (cloud/haze)',
     'Doppellinie': 'double line',
+    'Sternreste – wandert mit dem Himmel': 'star residues – drifting with the sky',
     'Bild aufgehellt': 'frame brightened',
     'Blinklicht?': 'flashing light?',
     'rot – Flugzeug?': 'red – aircraft?',
@@ -853,10 +862,11 @@ Auflösung eingeblendet.
 
 Reiter
 Die Liste ist nach Klassen aufgeteilt, in Klammern steht die Anzahl. „Kandidaten“ enthält die noch nicht \
-bestätigten Meteore, „Bestätigt“ die mit M markierten – sie müssen nicht erneut geprüft werden. \
-„Angewählt“ zeigt alles, was in den Master kommt, „Alle“ jede Spur.
+geprüften Meteore, „Bestätigt“ die mit M markierten, „Abgelehnt“ die mit U abgewählten – beide müssen nicht \
+erneut geprüft werden. „Angewählt“ zeigt alles, was in den Master kommt, „Alle“ jede Spur.
 Vorgehen: zuerst Satellit, Flugzeug und unsicher durchsehen und übersehene Meteore mit M übernehmen, dann im \
-Reiter „Kandidaten“ Treffer mit M markieren und Fehltreffer mit U abwählen. Es gibt keine Umschalttaste: ein \
+Reiter „Kandidaten“ Treffer mit M markieren und Fehltreffer mit U abwählen. Ist „Kandidaten“ leer, ist alles \
+geprüft. Es gibt keine Umschalttaste: ein \
 zweites M ändert nichts, nur U nimmt die Markierung zurück. Eine geänderte Spur bleibt sichtbar, bis der Reiter \
 gewechselt wird. „Klasse ändern“ hebt die Bestätigung auf; „Nur Meteore“ und „Nur Strom“ lassen bestätigte \
 Meteore angewählt.
@@ -870,10 +880,16 @@ Satellit: dieselbe Spur auch im Nachbarbild (oder zwei Bilder weiter) oder quer 
 Flugzeug: gestrichelt, periodische Helligkeit, Doppellinie (Positionslichter) oder rot und im \
 Nachbarbild bzw. mit Blinklicht.
 unsicher: beide Enden am Bildrand, oder das ganze Bild ist aufgehellt (Lampe, Scheinwerfer).
-Artefakt: kein bewegtes Licht – dieselbe Stelle in mindestens 3 anderen Bildern (Horizont, Sternreste) oder \
-unscharf wie eine Wolke („unscharf (Wolke/Dunst)“).
+Artefakt: kein bewegtes Licht – dieselbe Stelle in mindestens 3 anderen Bildern (Horizont, Sternreste), \
+kurze Sternreste, die mit dem Himmel wandern und in den Bildern davor und danach nahe beieinander \
+wiederkehren (Plejaden, Oriongürtel: „Sternreste – wandert mit dem Himmel“), oder unscharf wie eine Wolke \
+(„unscharf (Wolke/Dunst)“).
 Hinweise „Blinklicht?“ und „rot – Flugzeug?“ ändern die Klasse nicht.
 SSSS verwirft keine Spur wegen ihrer Klasse; nur die Vorauswahl hängt davon ab.
+Strenge (vorsichtig / normal / streng) legt fest, wie streng diese Regeln aussortieren. Beim Umstellen wird \
+ein geladenes Projekt sofort neu eingeordnet, ohne neue Erkennung; Bestätigungen (M), Ablehnungen (U) und von \
+Hand gesetzte Klassen bleiben erhalten. vorsichtig = weniger aussortiert, mehr Nachkontrolle; streng = mehr \
+aussortiert, Risiko, Sternschnuppen zu verlieren. Die gemessenen Zahlen stehen im Tooltip.
 
 Spalte „Master“
 ☑ = die Spur kommt in den Meteor-Master, und ihr Bild liegt in meteors/meteor_frames.
@@ -912,10 +928,11 @@ resolution.
 
 Tabs
 The list is split by class; the number in brackets is the count. "Candidates" holds the meteors not yet \
-confirmed, "Confirmed" those marked with M – they need no second review. "Selected" shows everything that \
-goes into the master, "All" every trail.
+reviewed, "Confirmed" those marked with M, "Rejected" those deselected with U – neither needs a second review. \
+"Selected" shows everything that goes into the master, "All" every trail.
 Workflow: first go through satellite, aircraft and uncertain and take over missed meteors with M, then confirm \
-hits in the "Candidates" tab with M and deselect false hits with U. There is no toggle key: a second M changes \
+hits in the "Candidates" tab with M and deselect false hits with U. When "Candidates" is empty, everything is \
+reviewed. There is no toggle key: a second M changes \
 nothing, only U removes the mark. A changed trail stays visible until the tab is switched. "Change class" \
 removes the confirmation; "Meteors only" and "Shower only" keep confirmed meteors selected.
 
@@ -928,10 +945,15 @@ Satellite: the same trail also in the neighbouring frame (or two frames on) or a
 Aircraft: dashed, periodic brightness, double line (navigation lights) or red and also in the \
 neighbouring frame or with a flashing light.
 uncertain: both ends at the image border, or the whole frame is brightened (torch, headlights).
-Artefact: no moving light – the same place in at least 3 other frames (horizon, star residues) or unsharp \
-like a cloud ("unsharp (cloud/haze)").
+Artefact: no moving light – the same place in at least 3 other frames (horizon, star residues), short \
+star residues that drift with the sky and recur close together in the frames before and after (Pleiades, \
+Orion's belt: "star residues – drifting with the sky"), or unsharp like a cloud ("unsharp (cloud/haze)").
 The notes "flashing light?" and "red – aircraft?" do not change the class.
 SSSS never drops a trail because of its class; only the preselection depends on it.
+Strictness (cautious / normal / strict) sets how strictly these rules sort out. Changing it re-classifies a \
+loaded project at once, without a new detection; confirmations (M), rejections (U) and classes set by hand \
+stay. cautious = less sorted out, more to review; strict = more sorted out, risk of losing shooting stars. \
+The measured numbers are in the tooltip.
 
 Column "Master"
 ☑ = the trail goes into the meteor master and its frame is placed in meteors/meteor_frames.

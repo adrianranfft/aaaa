@@ -70,6 +70,20 @@ Einstellungen aus `siril-wfpppp` bzw. `siril-panelstack` werden beim ersten Star
   Radianten (z. B. Geminiden). Aus den ausgewählten Meteoren entsteht ein Meteor-Master, unregistriert
   (Kamerageometrie) oder registriert (Himmelsgeometrie). Jeder Lauf wird als SSSS-Projekt
   (`meteors/ssss_project.json`) mit Einstellungen und Auswahl gespeichert und lässt sich wieder öffnen.
+- **SSSS-Benchmark:** misst die Erkennung einer Nacht gegen eine Referenz, die mit jeder Prüfung wächst
+  (`meteors/ssss_reference.json`). Ablauf, jeweils mit dem Eingangsordner der Nacht:
+  1. `python -m ssss.benchmark init <Eingang> <Ordner mit ausgewählten Meteor-Bildern>` – übernimmt die Auswahl
+     (unsicher und unvollständig erlaubt; der Ordner wird nur gelesen).
+  2. SSSS-Lauf wie gewohnt.
+  3. `python -m ssss.benchmark apply <Eingang>` – bei geschlossenem Projekt; schreibt bekannte Urteile ins Projekt
+     (Sicherung `ssss_project.json.bak`). Im Review stehen danach nur noch ungeprüfte Spuren unter „Kandidaten“.
+  4. Im Review mit M bestätigen und mit U ablehnen (abgelehnte Spuren landen im Reiter „Abgelehnt“).
+  5. `python -m ssss.benchmark score <Eingang>` – übernimmt die Entscheidungen in die Referenz und schreibt
+     `meteors/benchmark/report.txt`, `history.csv` und Kontaktbögen nur für offene Zweifelsfälle.
+
+  Ungeprüfte Spuren zählen nie als Fehltreffer. Ein falsch ausgewähltes Bild nimmt
+  `python -m ssss.benchmark withdraw <Eingang> <Datei>` heraus. `python -m ssss.benchmark summary <Liste.json>` zeigt
+  alle Datensätze (Rolle „tuning“ oder „control“) in einer Tabelle.
 
 ## WWWW – Weitwinkel-Stacking mit gelöstem Referenzbild
 Für einen einzelnen Stack (kein Mosaik). Ordner wie bei Sirils Standardskripten: ein Stack-Ordner mit `lights/` und je nach

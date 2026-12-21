@@ -1,22 +1,47 @@
 """Tabs of the SSSS review and the meteor confirmation (pure logic, no Tk).
 
-Tab order: "Kandidaten" (class meteor, unconfirmed), "Bestätigt", the other classes, "Angewählt", "Alle".
+Tab order: "Kandidaten" (class meteor, selected, unconfirmed), "Bestätigt", "Abgelehnt" (class meteor, deselected,
+unconfirmed), the other classes, "Angewählt", "Alle". M moves a candidate to "Bestätigt", U to "Abgelehnt".
 A confirmed trail carries extra["confirmed"] = True (stored in the project and the CSV).
+Review decisions that survive a re-classification (change ssss-strictness-levels): extra["rejected"] (deselected
+by the user), extra["picked"] (selected by hand outside the class meteor), extra["manual_cls"] (class set by hand).
 """
 
 from __future__ import annotations
 
-CONF, SEL, ALL = "_conf", "_sel", "_all"
+CONF, REJ, SEL, ALL = "_conf", "_rej", "_sel", "_all"
 
 
 def is_confirmed(t):
     return bool(t.extra.get("confirmed"))
 
 
+def is_rejected(t):
+    """Rejected by the user: the flag, or (older projects) a deselected, unconfirmed meteor-class trail."""
+    if is_confirmed(t):
+        return False
+    return bool(t.extra.get("rejected")) or (t.cls == "meteor" and not t.selected)
+
+
+def set_selected(t, on):
+    """A selection change by the user (bulk selections): keeps the decision flags consistent."""
+    x = t.extra
+    if on:
+        x.pop("rejected", None)
+        if t.cls != "meteor" and not is_confirmed(t):
+            x["picked"] = True
+    else:
+        if t.selected or t.cls == "meteor":
+            x["rejected"] = True
+        x.pop("picked", None)
+    t.selected = bool(on)
+
+
 def review_tabs(classes, cls_txt):
     """-> list of (key, title, predicate). Classes without a text keep their name as title."""
-    tabs = [("meteor", "Kandidaten", lambda t: t.cls == "meteor" and not is_confirmed(t)),
-            (CONF, "Bestätigt", is_confirmed)]
+    tabs = [("meteor", "Kandidaten", lambda t: t.cls == "meteor" and t.selected and not is_confirmed(t)),
+            (CONF, "Bestätigt", is_confirmed),
+            (REJ, "Abgelehnt", is_rejected)]
     tabs += [(c, cls_txt.get(c, c), (lambda t, c=c: t.cls == c and not is_confirmed(t)))
              for c in classes if c != "meteor"]
     tabs.append((SEL, "Angewählt", lambda t: t.selected))
@@ -51,13 +76,17 @@ def mark_meteor(t, cls_txt):
         t.cls = "meteor"
     t.selected = True
     t.extra["confirmed"] = True
+    t.extra.pop("rejected", None)
+    t.extra.pop("picked", None)
     return True
 
 
 def unmark(t):
-    """Key U (unmarked): not in the master and not confirmed; the class stays."""
+    """Key U (unmarked): not in the master and not confirmed; the class stays. Stored as a rejection."""
     t.selected = False
     unconfirm(t)
+    t.extra["rejected"] = True
+    t.extra.pop("picked", None)
 
 
 def unconfirm(t):
