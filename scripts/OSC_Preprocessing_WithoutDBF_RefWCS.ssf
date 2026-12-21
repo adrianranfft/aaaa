@@ -1,0 +1,86 @@
+############################################
+#
+# OSC_Preprocessing_WithoutDBF_RefWCS.ssf
+# Siril >= 1.4
+#
+# Weitwinkel-Stack ohne Nachfuehrung, bei dem der
+# Stack die Loesung des Referenzbilds uebernimmt
+# (statt den Stack selbst zu loesen):
+#   1. Lights konvertieren und debayern
+#   2. Erstes Bild als Referenz setzen
+#   3. Referenzbild mit lokalem Astrometry.net
+#      loesen (SIP), WCS ins Bild speichern
+#   4. Registrieren mit Verzeichnung aus dem
+#      Referenzbild (distortion.wcs)
+#   5. Stacken, Framing = Referenzbild
+#   6. WCS des Referenzbilds per copy_ref_wcs.py
+#      in den Stack kopieren
+#
+# Voraussetzungen:
+#   - Arbeitsverzeichnis mit Unterordner "lights"
+#   - lokales Astrometry.net in Siril eingerichtet
+#     (Einstellungen -> Astrometrie)
+#   - Brennweite/Pixelgroesse unten anpassen
+#     (Viltrox 16 mm + Z5 / Z5 II: 16.5 mm, 5.94 um)
+#
+# Ergebnis: result_<Belichtungszeit>s.fit im
+# Arbeitsverzeichnis
+#
+# Wichtig: kein Drizzle, kein Framing min/max/cog,
+# kein Crop - sonst passt die WCS des Referenz-
+# bilds nicht mehr auf den Stack.
+#
+############################################
+
+requires 1.4.0
+
+# 1. Lights in FITS-Sequenz konvertieren und debayern
+#    (einzelne FITS-Dateien, keine fitseq)
+cd lights
+convert light -out=../process
+cd ../process
+calibrate light -debayer
+
+# 2. Erstes Bild als Referenz
+setref pp_light 1
+
+# 3. Referenzbild loesen
+#    Position blind, Massstab aus Brennweite/Pixel
+#    (kein -blindres: blind ueber alle Massstaebe
+#    dauert bei 16 mm viele Minuten)
+#    -order=3: kubisches SIP (bei Bedarf 4)
+#    -nocrop: ganzes Bildfeld, Raender gehen in die
+#             Verzeichnung ein
+#    kein -downscale: kleine Sterne bleiben erhalten
+#    -disto=: Verzeichnung als Datei speichern
+#             (fuer die Registrierung)
+load pp_light_00001
+platesolve -localasnet -blindpos -focal=16.5 -pixelsize=5.94 -order=3 -nocrop -disto=distortion.wcs
+save pp_light_00001
+close
+
+# 4. Registrieren mit Verzeichnung des Referenzbilds
+#    (-disto=image scheitert in Siril 1.4 mit
+#    "Verzerrungsdaten koennen nicht initialisiert werden")
+register pp_light -disto=file distortion.wcs
+
+# 5. Stacken
+stack r_pp_light rej 3 3 -norm=addscale -output_norm -rgb_equal -out=result
+
+# WCS des Referenzbilds in den Stack kopieren
+# (Siril uebernimmt sie beim Stacken nicht selbst)
+# copy_ref_wcs.py liegt in scripts/ des AAAA-Projekts (neben dieser
+# Datei) und braucht aaaa_common im Ordner darueber; der AAAA-Ordner muss
+# als Siril-Skriptordner eingetragen sein.
+# Hinweis: register -disto entzerrt die Bilder evtl.; dann passt die
+# SIP-Loesung nicht auf den Stack -> ggf. "-nosip" anhaengen (ungeprueft,
+# siehe Change wwww-widefield-stacking, D5). Das Python-Tool WWWW macht
+# diesen Ablauf fuer alle Kalibriervarianten.
+pyscript copy_ref_wcs.py pp_light_00001 result
+
+# Stack speichern
+load result
+save ../result_$LIVETIME:%d$s
+
+cd ..
+close

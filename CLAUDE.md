@@ -1,6 +1,6 @@
 # AAAA – Adrian's Awesome Astro Apps
 
-Python tools for Siril ≥ 1.4 with a tkinter UI (German/English): **PPPP** (Pano Panel Pre-Processor, formerly WFPPPP), **SSSS** (Shooting Star Streak Scanner, meteors), the star tool **TTTT** (Tweak The Tiny Twinklers, formerly StarBeautifier) and the lens profile tool **DDDD** (Distortion Dossier & Data Depot, formerly LensProfiles). Code is currently still in `wfpppp/`; the restructuring is planned in the change `rename-tools-pppp-ssss`. Tests: `tests/`.
+Python tools for Siril ≥ 1.4 with a tkinter UI (German/English): **PPPP** (Pano Panel Pre-Processor, formerly WFPPPP), **SSSS** (Shooting Star Streak Scanner, meteors), the star tool **TTTT** (Tweak The Tiny Twinklers, formerly StarBeautifier) the lens profile tool **DDDD** (Distortion Dossier & Data Depot, formerly LensProfiles) and the wide-field stacking tool **WWWW** (Widefield WCS Workflow Wizard). Code is currently still in `wfpppp/`; the restructuring is planned in the change `rename-tools-pppp-ssss`. Tests: `tests/`.
 
 ## Project rules (`.claude/rules/`)
 

@@ -5,11 +5,12 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-TOOL_FOLDERS = ["pppp", "ssss", "dddd", "tttt"]
+TOOL_FOLDERS = ["pppp", "ssss", "dddd", "tttt", "wwww"]
 SHARED = "aaaa_common"
 # tool name (display case) -> launcher in the project root
 LAUNCHERS = {"PPPP": "PPPP_Pano_Panel_Pre_Processor.py", "SSSS": "SSSS_Shooting_Star_Streak_Scanner.py",
-             "TTTT": "TTTT_Tweak_The_Tiny_Twinklers.py", "DDDD": "DDDD_Distortion_Dossier_Data_Depot.py"}
+             "TTTT": "TTTT_Tweak_The_Tiny_Twinklers.py", "DDDD": "DDDD_Distortion_Dossier_Data_Depot.py",
+             "WWWW": "WWWW_Widefield_WCS_Workflow_Wizard.py"}
 # the only cross-tool imports that are allowed: PPPP opens the SSSS and the lens profile window
 ALLOWED_CROSS = {("pppp", "dddd.app_dddd")}
 PACKAGES = TOOL_FOLDERS + [SHARED]

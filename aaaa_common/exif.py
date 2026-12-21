@@ -162,23 +162,28 @@ def camera_info(path):
                 out["width"], out["height"] = best
                 out["size_source"] = "EXIF (ungefähr)"
     if not out["pixel_um"] and out["width"]:
-        res = _ratio(tags.get("EXIF FocalPlaneXResolution", 0))
-        unit = str(tags.get("EXIF FocalPlaneResolutionUnit", "")).lower()
-        if res > 0:
-            mm = 25.4 if ("inch" in unit or unit in ("2", "")) else 10.0 if ("cm" in unit or unit == "3") else 1.0
-            out["pixel_um"], out["pixel_source"] = round(mm / res * 1000.0, 2), "EXIF"
-        else:
-            sw = SENSOR_WIDTH_MM.get(re.sub(r"\s+", " ", out["model"].upper()))
-            if sw:
-                out["pixel_um"], out["pixel_source"] = round(sw * 1000.0 / max(out["width"], out["height"]), 2), \
-                    "Sensorbreite"
-            else:
-                px = pixel_from_35mm(_ratio(tags.get("EXIF FocalLength", 0)),
-                                     _ratio(tags.get("EXIF FocalLengthIn35mmFilm", 0)),
-                                     max(out["width"], out["height"]))
-                if px:
-                    out["pixel_um"], out["pixel_source"] = px, "Kleinbild-Äquivalent"
+        out["pixel_um"], out["pixel_source"] = pixel_from_tags(tags, out["model"], max(out["width"], out["height"]))
     return out
+
+
+def pixel_from_tags(tags, model, long_side_px):
+    """
+    Pixel size (µm) from EXIF tags and the long image side: focal-plane resolution, else the known sensor width
+    of the camera model, else the 35 mm equivalent focal length. -> (pixel_um, source) or (0.0, "")
+    """
+    res = _ratio(tags.get("EXIF FocalPlaneXResolution", 0))
+    unit = str(tags.get("EXIF FocalPlaneResolutionUnit", "")).lower()
+    if res > 0:
+        mm = 25.4 if ("inch" in unit or unit in ("2", "")) else 10.0 if ("cm" in unit or unit == "3") else 1.0
+        return round(mm / res * 1000.0, 2), "EXIF"
+    if long_side_px <= 0:
+        return 0.0, ""
+    sw = SENSOR_WIDTH_MM.get(re.sub(r"\s+", " ", str(model or "").upper()))
+    if sw:
+        return round(sw * 1000.0 / long_side_px, 2), "Sensorbreite"
+    px = pixel_from_35mm(_ratio(tags.get("EXIF FocalLength", 0)), _ratio(tags.get("EXIF FocalLengthIn35mmFilm", 0)),
+                         long_side_px)
+    return (px, "Kleinbild-Äquivalent") if px else (0.0, "")
 
 
 def pixel_from_35mm(focal_mm, focal_35mm, long_side_px):

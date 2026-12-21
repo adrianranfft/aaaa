@@ -8,27 +8,30 @@ Python-Skripte für Siril ≥ 1.4 (sirilpy). Jedes Tool heißt nach der Regel �
 | **SSSS** (früher Meteore) | `SSSS_Shooting_Star_Streak_Scanner.py` | **S**hooting **S**tar **S**treak **S**canner: Meteor-Erkennung |
 | **TTTT** (früher StarBeautifier) | `TTTT_Tweak_The_Tiny_Twinklers.py` | **T**weak **T**he **T**iny **T**winklers: Sterne zähmen, Glow |
 | **DDDD** (früher LensProfiles, Oberfläche „Objektivprofile“) | `DDDD_Distortion_Dossier_Data_Depot.py` | **D**istortion **D**ossier & **D**ata **D**epot: Verzeichnungsprofile messen |
+| **WWWW** | `WWWW_Widefield_WCS_Workflow_Wizard.py` | **W**idefield **W**CS **W**orkflow **W**izard: Standard-OSC-Stacking für Weitwinkel mit gelöstem Referenzbild |
 
 ## Ordnerstruktur
 ```
 AAAA/
   PPPP_Pano_Panel_Pre_Processor.py  SSSS_Shooting_Star_Streak_Scanner.py
-  TTTT_Tweak_The_Tiny_Twinklers.py  DDDD_Distortion_Dossier_Data_Depot.py   <- nur Starter (Dateiname = Menütext in Siril)
-  aaaa_common/        gemeinsamer Code (i18n, ui_common, siril_adapter, siril_cmds, project, profiles, lensmodel, exif, imgops, stars, profile_check)
+  TTTT_Tweak_The_Tiny_Twinklers.py  DDDD_Distortion_Dossier_Data_Depot.py
+  WWWW_Widefield_WCS_Workflow_Wizard.py                                    <- nur Starter (Dateiname = Menütext in Siril)
+  aaaa_common/        gemeinsamer Code (i18n, ui_common, siril_adapter, siril_cmds, project, profiles, lensmodel, exif, imgops, stars, profile_check, wcs_transfer)
   pppp/          app_pppp, app_background, app_import, autoimport, calib_match, pano, wcs2pto
   ssss/          meteors (Kern), app_ssss
   dddd/  app_profiles, profile_fit
   tttt/          star_beautifier
+  wwww/          pipeline, scale, app_wwww
   tests/  specs/  openspec/  scripts/ (eigenständige Siril-Skripte .ssf)  archive/ (wcs2pto-Original, bis MMMM steht)
 ```
 Tool-Ordner importieren nur aus `aaaa_common/` und sich selbst; einzige Ausnahme: PPPP öffnet das Fenster von DDDD.
 
 ## Installation
 1. Inhalt der ZIP in einen Ordner im Siril-Skriptverzeichnis kopieren, z. B. `Siril_Scripts/AAAA/`:
-   die Starter `PPPP_Pano_Panel_Pre_Processor.py`, `SSSS_Shooting_Star_Streak_Scanner.py`, `TTTT_Tweak_The_Tiny_Twinklers.py`, `DDDD_Distortion_Dossier_Data_Depot.py` und die Ordner `aaaa_common/`, `pppp/`, `ssss/`, `dddd/`, `tttt/`.
+   die Starter `PPPP_Pano_Panel_Pre_Processor.py`, `SSSS_Shooting_Star_Streak_Scanner.py`, `TTTT_Tweak_The_Tiny_Twinklers.py`, `DDDD_Distortion_Dossier_Data_Depot.py`, `WWWW_Widefield_WCS_Workflow_Wizard.py` und die Ordner `aaaa_common/`, `pppp/`, `ssss/`, `dddd/`, `tttt/`, `wwww/`.
    Alte Dateien im Siril-Skriptordner löschen, sonst erscheinen Einträge doppelt: `PanelStack.py`, Ordner `panelstack/`, `WFPPPP.py`, `Meteore.py`, `Objektivprofile.py`, `StarBeautifier.py`, `wcs2pto.py`, Ordner `wfpppp/`, `tests/` und die alten `OSC_*.ssf` (liegen jetzt in `scripts/`).
 2. In Siril: Skripte → Python-Skripte neu laden (`reloadscripts`).
-3. Skripte → Python-Skripte → **PPPP**, **SSSS**, **TTTT** oder **DDDD**.
+3. Skripte → Python-Skripte → **PPPP**, **SSSS**, **TTTT**, **DDDD** oder **WWWW**.
 
 Ohne Siril startet die Oberfläche im Trockenlauf: `python PPPP_Pano_Panel_Pre_Processor.py`. Die Siril-Befehle werden dann nur protokolliert.
 Einstellungen aus `siril-wfpppp` bzw. `siril-panelstack` werden beim ersten Start nach `siril-pppp` übernommen; TTTT übernimmt seine Presets aus `siril-starbeautifier`.
@@ -75,6 +78,8 @@ Einstellungen aus `siril-wfpppp` bzw. `siril-panelstack` werden beim ersten Star
   `imgops.SAMPLES_FLIP_Y`).
 - SPCC-Namen für die astromodifizierte Z5 und den CLS-CCD in Sirils Datenbank.
 - StarNet-Ausgabedateien (`starmask_*`).
+- WWWW: ob `register -disto` die Bilder entzerrt und die SIP-Lösung des Referenzbilds deshalb nicht auf den Stack passt
+  (Option „SIP übernehmen“, Standard aus), und ob `LIVETIME` im Stack die Gesamtbelichtung enthält.
 - Die Startpositionen der `.pto` sind mit Hugins `pano_trafo` an künstlichen Lösungen geprüft
   (Abweichung < 1 px). Den Horizont richtest du in Hugin aus, denn ohne Standort ist das Bezugssystem äquatorial.
 

@@ -104,6 +104,7 @@ class DryRunner(SirilRunner):
             # simulate sequence files
             if args[0] == "convert":
                 out = next(a.split("=", 1)[1] for a in args if a.startswith("-out=")).strip('"')
+                out = os.path.normpath(out if os.path.isabs(out) else os.path.join(self.cwd, out))
                 os.makedirs(out, exist_ok=True)
                 n = len(list_images(self.cwd))
                 for i in range(1, n + 1):

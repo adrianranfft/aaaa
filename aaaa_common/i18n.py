@@ -1010,4 +1010,116 @@ first).""",
         'Lens from the DDDD equipment. If DDDD has a profile for camera and lens, the registered meteor master '
         'aligns the whole frame exactly (fisheye edges too). automatic = find the lens by its EXIF name – manual '
         'lenses have none, then choose it here. Stored in aaaa_lens.json in the image folder.',
+    # ---------------------------------------------------------------- WWWW
+    'Ohne DBF · nur Lights': 'Without DBF · lights only',
+    'Mit DBF · Darks, Bias und Flats': 'With DBF · darks, biases and flats',
+    'Mit Flats und Bias · ohne Darks': 'With flats and biases · no darks',
+    'Ohne Flats · nur Darks': 'Without flats · darks only',
+    'erstes Bild': 'first frame',
+    'Bildnummer': 'frame number',
+    'Nummer': 'Number',
+    'Referenzbild lösen': 'Solve reference frame',
+    'Objektivprofil (DDDD)': 'Lens profile (DDDD)',
+    'Stack-Ordner': 'Stack folder',
+    'Verzeichnung': 'Distortion',
+    'Auswählen…': 'Choose…',
+    'SIP übernehmen': 'Copy SIP',
+    'ja': 'yes',
+    'nein': 'no',
+    'unbekannt': 'unknown',
+    'Ordner oberhalb von lights, darks, biases und flats. Ergebnis und Log landen hier; Zwischendateien in '
+    'process/ und masters/. Die Originale bleiben unverändert.':
+        'Folder above lights, darks, biases and flats. Result and log are written here; intermediate files go to '
+        'process/ and masters/. The originals stay unchanged.',
+    'Wie Sirils Standardskripte OSC_Preprocessing*.ssf. Wird beim Wählen des Ordners nach den vorhandenen '
+    'Unterordnern vorausgewählt.':
+        "As Siril's standard scripts OSC_Preprocessing*.ssf. Preselected from the subfolders when the folder is "
+        "chosen.",
+    'Referenzbild lösen: ein Bild des Stacks wird mit lokalem Astrometry.net gelöst, seine Verzeichnung '
+    '(distortion.wcs) richtet alle Bilder aus. Objektivprofil: die Verzeichnung kommt aus DDDD; das Referenzbild '
+    'wird nur noch für die WCS des Stacks gelöst.':
+        'Solve reference frame: one frame of the stack is solved with local Astrometry.net, its distortion '
+        '(distortion.wcs) aligns all frames. Lens profile: the distortion comes from DDDD; the reference frame is '
+        'only solved for the WCS of the stack.',
+    'DDDD-Profil mit Verzeichnungsdatei. Wird nach Kamera und Objektiv der Lights vorausgewählt.':
+        "DDDD profile with a distortion file. Preselected from the lights' camera and lens.",
+    'Polynomgrad der Verzeichnung beim Lösen (3 = kubisch, bei starken Rändern 4).':
+        'Polynomial degree of the distortion in the solve (3 = cubic, 4 for strong edges).',
+    'Bild, auf das registriert und dessen Lösung übernommen wird. Das mittlere Bild hält bei nicht nachgeführten '
+    'Serien den Abstand zu allen Bildern klein.':
+        'Frame the others are registered to and whose solution is taken over. For untracked series the middle '
+        'frame keeps the distance to all frames small.',
+    'Nur für „Bildnummer“: 1 = erstes kalibriertes Bild.': 'Only for “frame number”: 1 = first calibrated frame.',
+    'Die SIP-Verzeichnung des Referenzbilds mit in den Stack schreiben. Aus: nur die lineare Lösung, weil '
+    'register -disto die Bilder vermutlich entzerrt (noch nicht mit echten Daten geprüft).':
+        'Also write the SIP distortion of the reference frame into the stack. Off: linear solution only, because '
+        'register -disto probably undistorts the frames (not yet checked with real data).',
+    'Keine DDDD-Profile mit Verzeichnungsdatei gefunden.': 'No DDDD profiles with a distortion file found.',
+    'Ordner oberhalb von lights auswählen': 'Choose the folder above lights',
+    'Kein Ordner lights mit Bildern gefunden.': 'No lights folder with images found.',
+    ' · Profil {p}': ' · profile {p}',
+    'Bitte einen vorhandenen Stack-Ordner auswählen.': 'Please choose an existing stack folder.',
+    'WWWW läuft …': 'WWWW running …',
+    'Fertig: {f}': 'Done: {f}',
+    'WWWW läuft noch. Abbrechen oder warten, bis der Lauf beendet ist.':
+        'WWWW is still running. Cancel or wait until the run has finished.',
+    'Abbruch angefordert – endet nach dem laufenden Siril-Befehl.':
+        'Cancel requested – stops after the current Siril command.',
+    'Keine Siril-Verbindung – Trockenlauf, die Befehle werden nur protokolliert.':
+        'No Siril connection – dry run, the commands are only logged.',
+    'WWWW: {d} · {v}': 'WWWW: {d} · {v}',
+    'Master erstellen …': 'Building masters …',
+    'Lights kalibrieren …': 'Calibrating lights …',
+    'Referenzbild: {i} von {n} ({f})': 'Reference frame: {i} of {n} ({f})',
+    'Referenzbild lösen …': 'Solving reference frame …',
+    'Registrieren …': 'Registering …',
+    'Stacken …': 'Stacking …',
+    'WCS übertragen …': 'Copying WCS …',
+    'Ergebnis: {f} ({t:.0f} s)': 'Result: {f} ({t:.0f} s)',
+    'Der benötigte Ordner fehlt: {d}': 'The required folder is missing: {d}',
+    '{d} braucht mindestens {n} Bilddatei(en).': '{d} needs at least {n} image file(s).',
+    'Master nicht erstellt: {f}': 'Master not created: {f}',
+    'Zu wenige kalibrierte Lights ({n}).': 'Too few calibrated lights ({n}).',
+    'WARNUNG: Stack ohne WCS gespeichert (Referenzbild nicht gelöst).':
+        'WARNING: stack saved without WCS (reference frame not solved).',
+    'Trockenlauf: WCS-Übertragung übersprungen.': 'Dry run: WCS copy skipped.',
+    'Stack nicht erstellt.': 'Stack not created.',
+    'Kein DDDD-Objektivprofil mit Verzeichnung (.wcs) gewählt.': 'No DDDD lens profile with distortion (.wcs) chosen.',
+    'Lösen des Referenzbilds fehlgeschlagen: {e}': 'Solving the reference frame failed: {e}',
+    'Lösen des Referenzbilds fehlgeschlagen: keine gelöste Datei.': 'Solving the reference frame failed: no solved file.',
+    'Lösen des Referenzbilds fehlgeschlagen: {f} fehlt.': 'Solving the reference frame failed: {f} is missing.',
+    'WCS des Referenzbilds übertragen: {n} Schlüssel, SIP: {s}': 'WCS of the reference frame copied: {n} keys, SIP: {s}',
+    'WARNUNG: WCS nicht übertragen – {e}': 'WARNING: WCS not copied – {e}',
+    'Referenzbild nicht gelöst – Registrierung nicht gestartet. Anderes Referenzbild wählen oder ein '
+    'DDDD-Objektivprofil verwenden.':
+        'Reference frame not solved – registration not started. Choose another reference frame or use a DDDD '
+        'lens profile.',
+    'WARNUNG: Referenzbild nicht gelöst – Registrierung mit dem Objektivprofil, Stack ohne WCS.':
+        'WARNING: reference frame not solved – registering with the lens profile, stack without WCS.',
+    '{f} ist nicht gelöst (keine WCS).': '{f} is not solved (no WCS).',
+    'ROWORDER unterschiedlich – wurde der Stack gespiegelt?': 'ROWORDER differs – was the stack mirrored?',
+    'Größe passt nicht ({k}: Referenz {a}, Ziel {b}). Framing, Crop oder Drizzle haben die Geometrie verändert.':
+        'Size mismatch ({k}: reference {a}, target {b}). Framing, crop or drizzle changed the geometry.',
+    'Pixelgröße (µm, 0 = auto)': 'Pixel size (µm, 0 = auto)',
+    'Nur zum Überschreiben. 0 = automatisch: DDDD-Profil, sonst EXIF, sonst FITS-Kopf des kalibrierten '
+    'Referenzbilds.':
+        'Override only. 0 = automatic: DDDD profile, else EXIF, else the FITS header of the calibrated reference '
+        'frame.',
+    'Nur zum Überschreiben. 0 = automatisch: DDDD-Profil, sonst FITS-Kopf, sonst Sensorbreite der Kamera geteilt '
+    'durch die Bildbreite des kalibrierten Referenzbilds. Ohne Maßstab wird blind über alle Maßstäbe gelöst '
+    '(langsamer).':
+        "Override only. 0 = automatic: DDDD profile, else the FITS header, else the camera's sensor width divided "
+        'by the width of the calibrated reference frame. Without a scale the solve runs blind over all scales '
+        '(slower).',
+    '{n} Lights · automatisch: {s}': '{n} lights · automatic: {s}',
+    'Pixelgröße folgt beim Lauf aus dem kalibrierten Bild': 'pixel size follows from the calibrated frame during the run',
+    'Brennweite unbekannt': 'focal length unknown',
+    'Pixelgröße unbekannt': 'pixel size unknown',
+    'manuell': 'manual',
+    'Sensorbreite': 'sensor width',
+    'Kleinbild-Äquivalent': '35 mm equivalent',
+    'Maßstab: {d}': 'Scale: {d}',
+    'Maßstab unbekannt – Referenzbild wird blind über alle Maßstäbe gelöst (langsamer).':
+        'Scale unknown – the reference frame is solved blind over all scales (slower).',
+    'Neuer Versuch blind über alle Maßstäbe (langsamer) …': 'Retrying blind over all scales (slower) …',
 }
