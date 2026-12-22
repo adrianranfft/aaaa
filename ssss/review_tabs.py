@@ -104,3 +104,18 @@ def master_status(t):
     if t.selected:
         return ["X", "Master"] + (["bestätigt"] if is_confirmed(t) else []), STATUS_ON
     return ["–", "kein Master"], STATUS_OFF
+
+
+CLEAR_FILTER = (None, 0.25, 0.5, 0.75)     # review filter "mindestens N % klarer Himmel" (change ssss-clear-sky)
+
+
+def clear_ok(t, minimum):
+    """True if the trail's frame has at least `minimum` clear sky; trails without a measured share always pass."""
+    c = (t.extra or {}).get("clear")
+    return minimum is None or c is None or c >= minimum
+
+
+def clear_text(t):
+    """Clear-sky share for the list column: "85 %" or "–"."""
+    c = (t.extra or {}).get("clear")
+    return "–" if c is None else f"{c * 100:.0f} %"

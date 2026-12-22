@@ -110,6 +110,25 @@ def strictness(d):
     return level_name(d.get("strictness"))
 
 
+def master_settings(d):
+    """Shower filter and last registered master of a project (change ssss-workflow-steps).
+    Older projects: filter off, no last master, automatic name.
+    Format "both" (FIT + TIF) and TIF depth 16 when missing.
+    -> dict(filter=bool, last=file name or None, name=user master name or "", format, depth)"""
+    m = d.get("master") or {}
+    last = m.get("last") or None
+    fmt = m.get("format") if m.get("format") in ("both", "fit", "tif") else "both"
+    depth = m.get("depth") if m.get("depth") in (16, 32) else 16
+    return dict(filter=bool(m.get("filter", False)), last=os.path.basename(last) if last else None,
+                name=str(m.get("name") or ""), format=fmt, depth=depth)
+
+
+def step(d, n_steps=5):
+    """Stored step tab (0-based) or None for older projects and out-of-range values."""
+    v = d.get("step")
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < n_steps else None
+
+
 def load(path):
     """Read a project; returns the dict with absolute paths. Raises ProjectError."""
     try:

@@ -228,6 +228,49 @@ class NumberField:
 # log + progress
 # =============================================================================
 
+class KeyCombo(ttk.Combobox):
+    """
+    Read-only dropdown that works with technical keys (.claude/rules/dropdown-keys.md): items are
+    (key, German label) pairs; only the label is shown, translated into the UI language. key() / set_key()
+    never touch the shown text, so a translation can never leak into data, files or projects.
+    default None (or a key not in the list) shows no selection, e.g. for action lists.
+    """
+
+    def __init__(self, parent, items, default=None, on_change=None, **kw):
+        kw.setdefault("state", "readonly")
+        super().__init__(parent, **kw)
+        self._keys = []
+        self.set_items(items, default)
+        if on_change is not None:
+            self.bind("<<ComboboxSelected>>", lambda _e: on_change())
+
+    def set_items(self, items, key=None):
+        items = list(items)
+        self._keys = [k for k, _l in items]
+        self.configure(values=[_(str(lbl)) for _k, lbl in items])
+        if key in self._keys:
+            self.set_key(key)
+        else:
+            self.set("")
+
+    @property
+    def keys(self):
+        return list(self._keys)
+
+    def key(self, default=None):
+        """Key of the shown entry, or default when nothing is selected."""
+        i = self.current()
+        return self._keys[i] if 0 <= i < len(self._keys) else default
+
+    def set_key(self, key):
+        """Show the entry of key; an unknown key shows no selection. -> True if found"""
+        if key in self._keys:
+            self.current(self._keys.index(key))
+            return True
+        self.set("")
+        return False
+
+
 class LogPanel(ttk.Frame):
     def __init__(self, parent, height=8):
         super().__init__(parent)

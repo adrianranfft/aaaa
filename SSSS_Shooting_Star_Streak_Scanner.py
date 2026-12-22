@@ -15,7 +15,7 @@ if HERE not in sys.path:
 
 def main():
     from aaaa_common.ui_common import ensure_packages, connect_siril
-    ensure_packages([("numpy", "numpy"), ("scipy", "scipy"), ("astropy", "astropy"), ("PIL", "pillow")])
+    ensure_packages([("numpy", "numpy"), ("scipy", "scipy"), ("astropy", "astropy"), ("PIL", "pillow"), ("tifffile", "tifffile")])
     from aaaa_common import i18n
     from aaaa_common.ui_common import load_config as _cfg
     i18n.set_language(_cfg().get("language") or i18n.detect_language())

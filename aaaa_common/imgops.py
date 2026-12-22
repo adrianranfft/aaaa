@@ -38,6 +38,30 @@ def write_fits(path, data, header=None):
     fits.PrimaryHDU(np.asarray(data, np.float32), header).writeto(path, overwrite=True)
 
 
+def write_tiff(path, data, depth=16):
+    """
+    Write image data in FITS order ((C,) H, W; row 0 at the bottom) as TIFF, top row first like Siril shows it.
+    depth 16: unsigned 16 bit, values in 0–1 scaled by 65535 (data with a maximum above 1.5 taken as already
+    0–65535), clipped; depth 32: 32-bit float unchanged. One channel -> greyscale, three -> RGB.
+    """
+    import tifffile
+    d = as_cube(np.asarray(data, np.float32))
+    img = np.ascontiguousarray(np.flip(d, axis=1).transpose(1, 2, 0))      # (H, W, C), top row first
+    if img.shape[2] == 1:
+        img = img[:, :, 0]
+    elif img.shape[2] > 3:
+        img = img[:, :, :3]
+    if int(depth) == 32:
+        out = img.astype(np.float32)
+    else:
+        finite = img[np.isfinite(img)]
+        top = float(finite.max()) if finite.size else 0.0
+        scale = 1.0 if top > 1.5 else 65535.0
+        out = np.clip(np.nan_to_num(img) * scale, 0, 65535).round().astype(np.uint16)
+    tifffile.imwrite(path, out, photometric="rgb" if out.ndim == 3 else "minisblack")
+    return path
+
+
 def as_cube(data):
     return data[None] if data.ndim == 2 else data
 

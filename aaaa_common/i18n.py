@@ -584,6 +584,9 @@ EN = {
     'Lesen': 'Read',
     'Lyriden': 'Lyrids',
     'Länge px': 'Length px',
+    'Klarer Himmel': 'Clear sky',
+    'alle': 'all',
+    'Nur Spuren aus Bildern mit mindestens so viel klarem Himmel zeigen. Bilder ohne Messung (ältere Läufe) bleiben immer sichtbar. Ändert keine Einordnung.': 'Show only trails from frames with at least this much clear sky. Frames without a measurement (older runs) always stay visible. Does not change any class.',
     'Länge/Breite min.': 'Min. length/width',
     'Löschen': 'Delete',
     'Maske automatisch': 'Automatic mask',
@@ -595,7 +598,6 @@ EN = {
     'Mehrfachauswahl mit Strg/Umschalt': 'Multi-select with Ctrl/Shift',
     'Meteor': 'Meteor',
     'Meteor-Master erstellen': 'Create meteor master',
-    'SSSS – Meteore: Erkennung und Meteor-Master': 'SSSS – meteors: detection and meteor master',
     'Mindestlänge (px)': 'Min. length (px)',
     'Nacht-Ordner': 'Night folder',
     'Neu …': 'New …',
@@ -840,12 +842,21 @@ EN = {
     'Keine Gesamtvorschau: {e}': 'No full-frame preview: {e}',
     'meteor_frames nicht aktualisiert: {e}': 'meteor_frames not updated: {e}',
     """Ablauf
-1. Eingang wählen: Ordner mit registrierten FITS oder Ordner mit RAW-Dateien – oder ein gespeichertes \
+Die Arbeit ist in fünf Schritte (Reiter) geteilt. Ein Reiter wird frei, sobald seine Voraussetzung erfüllt \
+ist; oben links steht, was noch fehlt. Jeder Schritt kann jederzeit wiederholt werden. Strg+1 … Strg+5 \
+wechselt den Schritt.
+1 Eingang: Ordner mit registrierten FITS oder Ordner mit RAW-Dateien wählen – oder ein gespeichertes \
 SSSS-Projekt öffnen.
-2. „Erkennen“ starten. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
-3. Die Liste durchgehen und Treffer an- oder abwählen. Rechts oben steht der Ausschnitt um die Spur, \
+2 Erkennung: „Erkennen“ starten. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
+3 Prüfung: die Liste durchgehen und Treffer an- oder abwählen. Rechts oben steht der Ausschnitt um die Spur, \
 rechts unten das ganze Bild mit allen Spuren rot markiert.
-4. „Meteor-Master erstellen“ fasst die angewählten Spuren zu einem Bild zusammen.
+4 Meteor-Master: Modus, Objektiv und Strom wählen und „Meteor-Master erstellen“. „Nur Spuren des Stroms“ \
+nimmt nur Spuren, deren Großkreis höchstens um die Radiant-Toleranz am Radianten vorbeigeht; die Auswahl \
+bleibt dabei unverändert, und der Master bekommt den Stromnamen im Dateinamen.
+5 Kontrolle: nach einem registrierten Master zeigt SSSS alle Spuren im Master, grün = Strom, rot = abseits, \
+mit ihrer Rückverlängerung entlang des Großkreises. Stimmen Bilder mit eigenem Plate-Solve und abgeleitete \
+Bilder im Abstand zum Radianten überein, kommen rote Spuren nicht von der Ausrichtung. Doppelklick in der \
+Liste zeigt die Spur in der Prüfung. Das Bild liegt als …_radiantkontrolle.jpg neben dem Master.
 
 Tasten (Liste oder Gesamtbild aktiv)
 ↑ / ↓        vorige / nächste Spur
@@ -907,11 +918,20 @@ Spurliste mit deiner Auswahl. SSSS speichert automatisch nach dem Erkennen, nach
 nach dem Erstellen eines Masters. „Öffnen …“ oder die Liste der letzten Projekte stellt alles wieder her, ohne \
 neu zu erkennen. Der Eingangsordner kann als Ganzes verschoben werden. Eine neue Erkennung im selben Ordner \
 ersetzt die Spurliste und die Auswahl (SSSS fragt vorher).""": """Workflow
-1. Choose the input: folder with registered FITS or folder with RAW files – or open a saved SSSS project.
-2. Start "Detect". SSSS looks for trails in the difference image (frame − reference) and classifies them.
-3. Go through the list and select or deselect hits. Top right shows the cutout around the trail, bottom right \
-the whole frame with all trails marked in red.
-4. "Build meteor master" combines the selected trails into one image.
+The work is split into five steps (tabs). A tab unlocks once its precondition is met; the top left names what \
+is still missing. Every step can be repeated at any time. Ctrl+1 … Ctrl+5 switches the step.
+1 Input: choose a folder with registered FITS or a folder with RAW files – or open a saved SSSS project.
+2 Detection: start "Detect". SSSS looks for trails in the difference image (frame − reference) and classifies \
+them.
+3 Review: go through the list and select or deselect hits. Top right shows the cutout around the trail, bottom \
+right the whole frame with all trails marked in red.
+4 Meteor master: choose mode, lens and shower and press "Create meteor master". "Shower trails only" takes only \
+trails whose great circle passes the radiant within the radiant tolerance; your selection stays unchanged, and \
+the master gets the shower name in its file name.
+5 Check: after a registered master SSSS shows every trail in the master, green = shower, red = off the radiant, \
+with its backward extension along the great circle. If frames with their own plate solve and derived frames \
+agree in their distance to the radiant, red trails do not come from the registration. A double-click in the \
+list shows the trail in the review. The picture is saved as …_radiantkontrolle.jpg next to the master.
 
 Keys (list or full frame focused)
 ↑ / ↓        previous / next trail
@@ -1144,4 +1164,89 @@ first).""",
     'Maßstab unbekannt – Referenzbild wird blind über alle Maßstäbe gelöst (langsamer).':
         'Scale unknown – the reference frame is solved blind over all scales (slower).',
     'Neuer Versuch blind über alle Maßstäbe (langsamer) …': 'Retrying blind over all scales (slower) …',
+    # SSSS step tabs, shower filter, radiant check (change ssss-workflow-steps)
+    '1 Eingang': '1 Input', '2 Erkennung': '2 Detection', '3 Prüfung': '3 Review',
+    '4 Meteor-Master': '4 Meteor master', '5 Kontrolle': '5 Check',
+    'Weiter: Eingang wählen oder ein Projekt öffnen, dann „2 Erkennung“.':
+        'Next: choose the input or open a project, then "2 Detection".',
+    'Nach der Erkennung geht es mit „3 Prüfung“ weiter.': 'After the detection continue with "3 Review".',
+    'Ein registrierter Master öffnet danach „5 Kontrolle“ mit der Radiant-Prüfung.':
+        'A registered master then opens "5 Check" with the radiant check.',
+    'einen Eingangsordner': 'an input folder',
+    'eine Erkennung oder ein geöffnetes Projekt': 'a detection or an opened project',
+    'einen registrierten Meteor-Master': 'a registered meteor master',
+    '„{t}“ braucht {n}.': '"{t}" needs {n}.',
+    'Nur angewählte Spuren, deren Großkreis höchstens um die Radiant-Toleranz am Radianten des Stroms '
+    'vorbeigeht und die vom Radianten weg zeigen, kommen in den Master. Deine Auswahl bleibt '
+    'unverändert. Spuren ohne Himmelsausrichtung (kein WCS) bleiben draußen. Der gefilterte Master '
+    'bekommt den Stromnamen im Dateinamen und überschreibt den vollständigen nicht.':
+        'Only selected trails whose great circle passes the shower radiant within the radiant tolerance and '
+        'that point away from the radiant go into the master. Your selection stays unchanged. Trails without '
+        'sky alignment (no WCS) are left out. The filtered master gets the shower name in its file name and '
+        'does not overwrite the full one.',
+    'Wie genau die verlängerte Spur (Großkreis) am Radianten vorbeigehen darf.':
+        'How closely the extended trail (great circle) must pass the radiant.',
+    'Modus': 'Mode', 'Objektiv': 'Lens',
+    'Meteorstrom für die Radiant-Zuordnung und den Strom-Filter.':
+        'Meteor shower for the radiant assignment and the shower filter.',
+    'Nur Spuren des Stroms': 'Shower trails only',
+    'Spuren abseits des Radianten (Doppelklick: in der Prüfung zeigen)':
+        'Trails off the radiant (double-click: show in the review)',
+    'gelöst': 'solved', 'abgeleitet': 'derived',
+    'Keine Radiant-Kontrolle zu diesem Master – bitte den registrierten Master neu erstellen.':
+        'No radiant check for this master – please build the registered master again.',
+    '{n} Spuren im Master, davon {m} im Strom {s} (Großkreis ≤ {tol:g}° am Radianten), {o} abseits.':
+        '{n} trails in the master, {m} of them in the shower {s} (great circle ≤ {tol:g}° from the radiant), '
+        '{o} off the radiant.',
+    'Mittlerer Abstand (Median) der Stromspuren: {d} – Bilder mit eigenem Plate-Solve {ds} ({ns}), Bilder mit '
+    'abgeleitetem WCS {dd} ({nd}).':
+        'Median distance of the shower trails: {d} – frames with their own plate solve {ds} ({ns}), frames with '
+        'derived WCS {dd} ({nd}).',
+    'Gelöste und abgeleitete Bilder stimmen überein: Spuren abseits des Radianten kommen nicht von der '
+    'Ausrichtung, sondern sind sporadische Meteore oder andere Ströme.':
+        'Solved and derived frames agree: trails off the radiant do not come from the registration; they are '
+        'sporadic meteors or other showers.',
+    'Gelöste und abgeleitete Bilder weichen voneinander ab – die Ausrichtung der abgeleiteten Bilder prüfen.':
+        'Solved and derived frames differ – check the alignment of the derived frames.',
+    'Der Radiant liegt außerhalb des Bildes.': 'The radiant lies outside the image.',
+    'Grün = Strom, rot = abseits; dünne Linien = Rückverlängerung entlang des Großkreises.':
+        'Green = shower, red = off the radiant; thin lines = backward extension along the great circle.',
+    'Noch keine Radiant-Kontrolle – sie entsteht mit dem registrierten Master.':
+        'No radiant check yet – it is created with the registered master.',
+    'Strom-Filter {s} (≤ {tol:g}°): {k} Spuren im Master, {o} abseits des Radianten, {n} ohne WCS – die Auswahl '
+    'bleibt unverändert':
+        'Shower filter {s} (≤ {tol:g}°): {k} trails in the master, {o} off the radiant, {n} without WCS – the '
+        'selection stays unchanged',
+    'Der Strom-Filter braucht die Himmelsausrichtung: zuerst einen registrierten Master erstellen oder ein '
+    'gelöstes Bild angeben.':
+        'The shower filter needs the sky alignment: build a registered master first or give a solved image.',
+    'Radiant-Kontrolle nicht erstellt: {e}': 'Radiant check not created: {e}',
+    'Radiant-Kontrolle: {m} von {n} Spuren im Strom, {o} abseits -> {f}':
+        'Radiant check: {m} of {n} trails in the shower, {o} off the radiant -> {f}',
+    'Dateiname': 'File name',
+    '{f} gibt es schon. Überschreiben?': '{f} already exists. Overwrite?',
+    'Dateiname des Meteor-Masters ohne Endung. Leer = automatisch: <Projekt>_meteor_master_<Modus>, mit '
+    'Strom-Filter zusätzlich der Stromname. Gespeichert werden .fit und .tif, beim registrierten Master auch die '
+    'Radiant-Kontrolle mit demselben Namen. Ein vorhandener Master mit diesem Namen wird erst nach Rückfrage '
+    'überschrieben.':
+        'File name of the meteor master without extension. Empty = automatic: <project>_meteor_master_<mode>, '
+        'with the shower filter also the shower name. .fit and .tif are written, for the registered master also '
+        'the radiant check with the same name. An existing master with this name is only overwritten after '
+        'asking.',
+    'Format': 'Format',
+    'Wird gespeichert als: {f}': 'Saved as: {f}',
+    'TIF-Bittiefe': 'TIF bit depth',
+    'TIF ({d} Bit): {f}': 'TIF ({d} bit): {f}',
+    'Dateiformat des Meteor-Masters. FIT behält beim registrierten Master die Himmelskoordinaten (WCS). TIF '
+    'schreibt SSSS selbst, auch ohne Siril, oberste Bildzeile zuerst wie in Siril. Bei „TIF“ bleibt kein FIT im '
+    'Ausgabeordner.':
+        'File format of the meteor master. FIT keeps the sky coordinates (WCS) of the registered master. SSSS '
+        'writes the TIF itself, also without Siril, top row first as in Siril. With "TIF" no FIT is left in the '
+        'output folder.',
+    'Bittiefe des TIF. 16 Bit: Werte linear auf 0–65535, öffnet jedes Programm. 32 Bit (Float): die vollen '
+    'linearen Werte des Masters, nicht jedes Programm kommt damit gut zurecht.':
+        'Bit depth of the TIF. 16 bit: values linear in 0–65535, opens in every program. 32 bit (float): the full '
+        'linear values of the master; not every program handles it well.',
+    'Nach dem Strom-Filter {s} bleibt keine Spur übrig – kein Master geschrieben.':
+        'No trail is left after the shower filter {s} – no master written.',
 }

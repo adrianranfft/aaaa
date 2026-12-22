@@ -13,8 +13,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
-from datetime import datetime
+from datetime import datetime, timezone
 
 import numpy as np
 
@@ -120,10 +121,43 @@ def warp_crop(crop, x0, y0, wcs_f, wcs_ref, ref_shape, step=8):
     return out, tx0, ty0
 
 
-def build_sky_master(trails, wcs_of, ref_image, ref_wcs, out_path, header=None, log=print, crop_dir=None):
+_DROP = re.compile(r"^(SIMPLE|BITPIX|NAXIS\d*|EXTEND|BZERO|BSCALE|BLANK|DATAMIN|DATAMAX|MIPS-.*|FILENAME|STACKCNT|"
+                   r"PLTSOLVD|PROGRAM|DATE|REFFRAME)$")
+
+
+def master_header(ref_hdr, ref_wcs, ref_name="", n_trails=None):
+    """
+    FITS header of a registered master (change ssss-workflow-steps): the recording data of the reference frame
+    (without its WCS, array layout, scaling, display levels, FILENAME, STACKCNT), the reference WCS,
+    PLTSOLVD = T, PROGRAM, DATE, REFFRAME and HISTORY lines.
+    """
+    from astropy.io import fits
+    h = fits.Header()
+    if ref_hdr is not None:
+        src = _clean_wcs_header(ref_hdr)
+        for card in src.cards:
+            k = card.keyword
+            if not k or k in ("COMMENT", "HISTORY") or _DROP.match(k):
+                continue
+            h.append(card, end=True)
+    h.update(ref_wcs.to_header(relax=True))
+    h["PLTSOLVD"] = (True, "WCS of the reference frame")
+    h["PROGRAM"] = ("SSSS", "Shooting Star Streak Scanner")
+    h["DATE"] = (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"), "UTC date the file was created")
+    if ref_name:
+        h["REFFRAME"] = (os.path.basename(ref_name)[:40], "Reference frame")
+    if n_trails is not None:
+        h.add_history(f"SSSS meteor master: {n_trails} trails warped into the reference geometry")
+    h.add_history("WCS and DATE-OBS belong to the reference frame")
+    return h
+
+
+def build_sky_master(trails, wcs_of, ref_image, ref_wcs, out_path, header=None, log=print, crop_dir=None,
+                     ref_header=None, ref_name=""):
     """
     Max-combine the selected trail crops, warped into the reference geometry, over the reference image.
-    wcs_of: frame -> WCS or None. -> (out_path, skipped trails)
+    wcs_of: frame -> WCS or None. header: written as is (old behaviour); otherwise master_header() from
+    ref_header. -> (out_path, skipped trails)
     """
     from ssss import meteors as M
     bg = as_cube(np.asarray(ref_image, np.float32))
@@ -153,7 +187,7 @@ def build_sky_master(trails, wcs_of, ref_image, ref_wcs, out_path, header=None, 
     master = bg + acc
     hdr = header
     if hdr is None:
-        hdr = ref_wcs.to_header(relax=True)
+        hdr = master_header(ref_header, ref_wcs, ref_name, used)
     write_fits(out_path, master if master.shape[0] > 1 else master[0], hdr)
     log(f"Meteor-Master (registriert): {used} Spuren -> {out_path}"
         + (f" – {len(skipped)} ohne Ausrichtung übersprungen" if skipped else ""))
@@ -531,6 +565,7 @@ class SkySolver:
             with open(meta, "w", encoding="utf-8") as fh:
                 json.dump(dict(source=os.path.abspath(src), stamp=_stamp(src)), fh)
         data, hdr = read_fits(p)
+        self.ref_header = hdr                    # recording data for the master header (master_header)
         rec = self._cached(src)
         if rec and rec.get("wcs"):
             return data, wcs_from_header_text(rec["wcs"])
@@ -556,13 +591,15 @@ def _link(src, dst):
 
 
 def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress=None, ref_frame=None,
-               ref_source=None, plan=None, store_root=None):
+               ref_source=None, plan=None, store_root=None, keep=None):
     """
     Whole registered-master flow: solve the hit frames (cached), choose the reference (or use ref_frame /
     ref_source), fill unsolved frames by sidereal time shift, warp and combine.
     plan: None / dict(mode="hits") = solve the hit frames only; dict(mode="anchors" | "all", sources={frame: path}
     of all frames, patterns={frame: star pattern}) = ssss.solve_plan over the whole night, the hit frames take
     their WCS from it (sky/frames.json).
+    keep: optional callable (trails, wcs_of) -> trails to warp, called once the WCS of every hit frame is known
+    and before warping (radiant assignment and shower filter, change ssss-workflow-steps).
     -> (out_path, info dict per frame, skipped trails, reference frame)
     """
     sel_frames = sorted({t.frame for t in trails if t.selected and t.extra.get("crop")})
@@ -624,7 +661,10 @@ def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress
         for f in sel_frames:
             if wcs.get(f) is None:
                 log(f"  Bild {f + 1}: keine Lösung für seine Aufstellung – nicht ausgerichtet")
-    out, skipped = build_sky_master(trails, lambda f: wcs.get(f), ref_img, ref_wcs, out_path, log=log)
+    if keep is not None:
+        trails = keep(trails, lambda f: wcs.get(f))
+    out, skipped = build_sky_master(trails, lambda f: wcs.get(f), ref_img, ref_wcs, out_path, log=log,
+                                    ref_header=getattr(solver, "ref_header", None), ref_name=rsrc)
     for t in skipped:
         log(f"  übersprungen: {t.file} (Spur #{t.id}) – nicht ausrichtbar")
     return out, info, skipped, ref_frame

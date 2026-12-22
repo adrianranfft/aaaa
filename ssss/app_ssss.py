@@ -23,6 +23,7 @@ from aaaa_common.imgops import is_dummy, read_fits, write_fits
 from ssss import project as SP
 from ssss import review_tabs as RT
 
+TITLE = "SSSS – Shooting Star Streak Scanner"   # four letters + meaning (.claude/rules/tool-naming.md)
 FRAMES_DIR = "meteor_frames"       # frames with selected meteors (hard links or copies), below meteors/
 CLS_TXT = {"meteor": "Meteor", "satellit": "Satellit", "flugzeug": "Flugzeug", "unsicher": "unsicher",
            "artefakt": "Artefakt"}
@@ -43,9 +44,9 @@ PFIELDS = [("sigma", "Schwelle (σ)", float, "Mindesthelligkeit der Spur im Diff
            ("min_length", "Mindestlänge (px)", float, "Kürzere Spuren werden ignoriert."),
            ("min_elong", "Länge/Breite min.", float, "Wie länglich eine Spur sein muss (Sterne/Rauschen sind rund)."),
            ("star_level", "Sterne ausblenden ab (σ)", float, "Helle Sterne im Vergleichsbild werden ausgeblendet "
-                                                            "(Reste der Registrierung)."),
-           ("radiant_tol", "Radiant-Toleranz (°)", float, "Wie genau die verlängerte Spur auf den Radianten "
-                                                          "zeigen muss.")]
+                                                            "(Reste der Registrierung).")]
+RADIANT_FIELD = ("radiant_tol", "Radiant-Toleranz (°)", float, "Wie genau die verlängerte Spur (Großkreis) am "
+                                                              "Radianten vorbeigehen darf.")
 PFIELDS2 = [("width_factor", "Breitenfaktor (× FWHM)", float,
              "Maximale Spurbreite = 1 + Faktor × Stern-FWHM. Breitere Spuren (Wolken, Vordergrund, "
              "Registrierungsränder) werden verworfen. Die FWHM wird aus den Bildern gemessen."),
@@ -54,6 +55,29 @@ PFIELDS2 = [("width_factor", "Breitenfaktor (× FWHM)", float,
             ("min_length_deg", "Mindestlänge (°, 0 = aus)", float,
              "Mindestlänge am Himmel in Grad. Braucht den Abbildungsmaßstab (Pixelgröße und Brennweite aus "
              "FITS-Header oder EXIF). 0 = die Mindestlänge in Pixeln gilt.")]
+STEP_TITLES = ("1 Eingang", "2 Erkennung", "3 Prüfung", "4 Meteor-Master", "5 Kontrolle")
+STEP_NEXT = ("Weiter: Eingang wählen oder ein Projekt öffnen, dann „2 Erkennung“.",
+             "Nach der Erkennung geht es mit „3 Prüfung“ weiter.",
+             "",
+             "Ein registrierter Master öffnet danach „5 Kontrolle“ mit der Radiant-Prüfung.",
+             "")
+STEP_NEEDS = ("", "einen Eingangsordner", "eine Erkennung oder ein geöffnetes Projekt",
+              "eine Erkennung oder ein geöffnetes Projekt", "einen registrierten Meteor-Master")
+FILTER_TIP = ("Nur angewählte Spuren, deren Großkreis höchstens um die Radiant-Toleranz am Radianten des Stroms "
+              "vorbeigeht und die vom Radianten weg zeigen, kommen in den Master. Deine Auswahl bleibt "
+              "unverändert. Spuren ohne Himmelsausrichtung (kein WCS) bleiben draußen. Der gefilterte Master "
+              "bekommt den Stromnamen im Dateinamen und überschreibt den vollständigen nicht.")
+FMT_TXT = {"FIT + TIF": "both", "FIT": "fit", "TIF": "tif"}
+DEPTH_TXT = {"16 Bit": 16, "32 Bit (Float)": 32}
+FMT_TIP = ("Dateiformat des Meteor-Masters. FIT behält beim registrierten Master die Himmelskoordinaten (WCS). "
+           "TIF schreibt SSSS selbst, auch ohne Siril, oberste Bildzeile zuerst wie in Siril. Bei „TIF“ bleibt "
+           "kein FIT im Ausgabeordner.")
+DEPTH_TIP = ("Bittiefe des TIF. 16 Bit: Werte linear auf 0–65535, öffnet jedes Programm. 32 Bit (Float): die vollen "
+             "linearen Werte des Masters, nicht jedes Programm kommt damit gut zurecht.")
+MNAME_TIP = ("Dateiname des Meteor-Masters ohne Endung. Leer = automatisch: <Projekt>_meteor_master_<Modus>, "
+             "mit Strom-Filter zusätzlich der Stromname. Gespeichert werden .fit und .tif, beim registrierten "
+             "Master auch die Radiant-Kontrolle mit demselben Namen. Ein vorhandener Master mit diesem Namen "
+             "wird erst nach Rückfrage überschrieben.")
 PROJ_TXT = {"auto": "", "normal": "rectilinear", "Fisheye": "fisheye"}
 STRICT_TIP = ("Wie streng SSSS Spuren als Fehltreffer aussortiert (Artefakte, Sternreste). Wirkt nur auf die "
               "Einordnung und Vorauswahl, nicht auf die Erkennung; aussortierte Spuren bleiben in ihren Reitern. "
@@ -89,12 +113,21 @@ LENS_DDDD_TIP = ("Objektiv aus der DDDD-Ausrüstung. Gibt es in DDDD ein Profil 
 KEYS_LINE = ("↑↓ Spur · ←→ Bild · M Meteor (Master) · U abwählen · Shift+M / Shift+U ganzes Bild · "
              "Strg+Tab Reiter · + − 0 Zoom · F1 Hilfe")
 HELP_TEXT = """Ablauf
-1. Eingang wählen: Ordner mit registrierten FITS oder Ordner mit RAW-Dateien – oder ein gespeichertes \
+Die Arbeit ist in fünf Schritte (Reiter) geteilt. Ein Reiter wird frei, sobald seine Voraussetzung erfüllt \
+ist; oben links steht, was noch fehlt. Jeder Schritt kann jederzeit wiederholt werden. Strg+1 … Strg+5 \
+wechselt den Schritt.
+1 Eingang: Ordner mit registrierten FITS oder Ordner mit RAW-Dateien wählen – oder ein gespeichertes \
 SSSS-Projekt öffnen.
-2. „Erkennen“ starten. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
-3. Die Liste durchgehen und Treffer an- oder abwählen. Rechts oben steht der Ausschnitt um die Spur, \
+2 Erkennung: „Erkennen“ starten. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
+3 Prüfung: die Liste durchgehen und Treffer an- oder abwählen. Rechts oben steht der Ausschnitt um die Spur, \
 rechts unten das ganze Bild mit allen Spuren rot markiert.
-4. „Meteor-Master erstellen“ fasst die angewählten Spuren zu einem Bild zusammen.
+4 Meteor-Master: Modus, Objektiv und Strom wählen und „Meteor-Master erstellen“. „Nur Spuren des Stroms“ \
+nimmt nur Spuren, deren Großkreis höchstens um die Radiant-Toleranz am Radianten vorbeigeht; die Auswahl \
+bleibt dabei unverändert, und der Master bekommt den Stromnamen im Dateinamen.
+5 Kontrolle: nach einem registrierten Master zeigt SSSS alle Spuren im Master, grün = Strom, rot = abseits, \
+mit ihrer Rückverlängerung entlang des Großkreises. Stimmen Bilder mit eigenem Plate-Solve und abgeleitete \
+Bilder im Abstand zum Radianten überein, kommen rote Spuren nicht von der Ausrichtung. Doppelklick in der \
+Liste zeigt die Spur in der Prüfung. Das Bild liegt als …_radiantkontrolle.jpg neben dem Master.
 
 Tasten (Liste oder Gesamtbild aktiv)
 ↑ / ↓        vorige / nächste Spur
@@ -158,12 +191,23 @@ neu zu erkennen. Der Eingangsordner kann als Ganzes verschoben werden. Eine neue
 ersetzt die Spurliste und die Auswahl (SSSS fragt vorher)."""
 
 
+def shower_key(name):
+    """Shower key of meteors.SHOWERS for a key or a shown (translated) name, in any UI language; unknown names
+    are returned unchanged."""
+    if name in M.SHOWERS:
+        return name
+    for k in M.SHOWERS:
+        if name in (_(k), i18n.EN.get(k, k)):
+            return k
+    return name
+
+
 class MeteorWindow:
     def __init__(self, top, siril=None):
         self.top, self.siril = top, siril
         self.project_path = None    # ssss_project.json of the open run
         self.ref_path = None        # comparison image of a FITS-folder run (meteors/work/ref.fit)
-        top.title(_("SSSS – Meteore: Erkennung und Meteor-Master"))
+        top.title(TITLE)
         U.apply_style(top) if not isinstance(top, tk.Toplevel) else top.configure(bg=U.PANEL)
         top.geometry("1250x820")
         self.trails, self.files, self.ref, self.header = [], [], None, None
@@ -174,6 +218,7 @@ class MeteorWindow:
         self._crop_cache = {}
         self._sync_job = None
         self._help = None
+        self.master_last = None     # file name of the last registered master (tab 5)
         self._build()
         self.worker = U.Worker(top, self.logp, siril)
         top.bind("<F1>", lambda _e: self._show_help())
@@ -185,21 +230,40 @@ class MeteorWindow:
         hdr = ttk.Frame(f)
         hdr.pack(fill="x")
         ttk.Button(hdr, text="Hilfe", command=self._show_help).pack(side="right")
-        self.v_lang = tk.StringVar(value=dict(LANGUAGES)[i18n.LANG])
-        lcb = ttk.Combobox(hdr, textvariable=self.v_lang, state="readonly", width=9,
-                           values=[n for _k, n in LANGUAGES])
+        self.cb_lang = lcb = U.KeyCombo(hdr, LANGUAGES, i18n.LANG, on_change=self._switch_language, width=9)
         lcb.pack(side="right", padx=6)
-        lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
         U.tip(lcb, "Sprache wechseln: Die Oberfläche wird neu aufgebaut.")
-        src = ttk.LabelFrame(f, text="Eingang", padding=6)
+        self.step_hint = ttk.Label(hdr, text="", style="Muted.TLabel")
+        self.step_hint.pack(side="left")
+        # step tabs: the order of the work; a tab unlocks once its precondition holds (_update_steps)
+        self.steps = ttk.Notebook(f, takefocus=0)
+        self.steps.pack(fill="both", expand=True, pady=(6, 0))
+        pages = []
+        for title in STEP_TITLES:
+            pg = ttk.Frame(self.steps, padding=8)
+            self.steps.add(pg, text=_(title))
+            pages.append(pg)
+        self._build_input(pages[0])
+        self._build_detect(pages[1])
+        self._build_review(pages[2])
+        self._build_master(pages[3])
+        self._build_check(pages[4])
+        self.logp = U.LogPanel(f, height=6)
+        self.logp.pack(fill="x", pady=(6, 0))
+        for k in range(len(STEP_TITLES)):
+            self.top.bind(f"<Control-Key-{k + 1}>", lambda _e, k=k: self._goto_step(k))
+        for var in (self.v_dir, self.v_raw, self.v_src):
+            var.trace_add("write", lambda *_a: self._update_steps())
+        self._update_steps()
+
+    def _build_input(self, page):
+        src = ttk.LabelFrame(page, text="Eingang", padding=6)
         src.pack(fill="x")
         self.v_src = tk.StringVar(value="folder")
         U.help_label(src, "SSSS-Projekt", "Ein früherer Lauf mit Einstellungen und deiner Auswahl. Die Liste "
                                           "zeigt die zuletzt benutzten Projekte.", row=0, column=0, sticky="w")
-        self.v_project = tk.StringVar()
-        self.cb_project = ttk.Combobox(src, textvariable=self.v_project, state="readonly", width=50)
+        self.cb_project = U.KeyCombo(src, [], on_change=self._open_recent, width=50)
         self.cb_project.grid(row=0, column=1, sticky="ew", padx=6, pady=(0, 4))
-        self.cb_project.bind("<<ComboboxSelected>>", lambda _e: self._open_recent())
         self.cb_project.bind("<Button-1>", lambda _e: self._refresh_recent(), add="+")
         U.tip(self.cb_project, "Zuletzt benutzte SSSS-Projekte. Auswählen öffnet das Projekt.")
         ttk.Button(src, text="Öffnen …", command=self._open_dialog).grid(row=0, column=2, padx=4, pady=(0, 4))
@@ -220,7 +284,7 @@ class MeteorWindow:
         ttk.Button(src, text="Wählen …", command=lambda: self._pick_dir(self.v_raw, "raw")).grid(
             row=2, column=2, padx=4)
         bf = ttk.Frame(src)
-        bf.grid(row=2, column=3, sticky="w", padx=(6, 0))
+        bf.grid(row=3, column=1, columnspan=2, sticky="w", padx=6, pady=(4, 0))
         U.help_label(bf, "Batch", "Bilder pro Batch. Mehr = weniger Überlappungsarbeit, aber mehr "
                                   "Speicher und Platz auf der Festplatte.", row=0, column=0, sticky="w")
         self.nf_batch = U.NumberField(bf, 40, int, lo=5, hi=500, width=5)
@@ -243,14 +307,16 @@ class MeteorWindow:
                   "braucht aber doppelt so viel Platz auf der Festplatte (zwei Batches gleichzeitig).")
         U.help_label(src, "Gelöstes Bild (optional)", "FITS mit Plate-Solve in derselben Geometrie wie die "
                                                        "registrierten Bilder – für die Radiant-Zuordnung.",
-                     row=3, column=0, sticky="w")
+                     row=4, column=0, sticky="w", pady=(6, 0))
         self.v_wcs = tk.StringVar()
-        ttk.Entry(src, textvariable=self.v_wcs, width=50).grid(row=3, column=1, sticky="ew", padx=6)
-        ttk.Button(src, text="Wählen …", command=self._pick_wcs).grid(row=3, column=2, padx=4)
+        ttk.Entry(src, textvariable=self.v_wcs, width=50).grid(row=4, column=1, sticky="ew", padx=6, pady=(6, 0))
+        ttk.Button(src, text="Wählen …", command=self._pick_wcs).grid(row=4, column=2, padx=4, pady=(6, 0))
         src.columnconfigure(1, weight=1)
+        ttk.Label(page, text=STEP_NEXT[0], style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
 
-        par = ttk.LabelFrame(f, text="Erkennung", padding=6)
-        par.pack(fill="x", pady=6)
+    def _build_detect(self, page):
+        par = ttk.LabelFrame(page, text="Erkennung", padding=6)
+        par.pack(fill="x")
         self.nf = {}
         p0 = M.Params()
         for k, (key, label, kind, hint) in enumerate(PFIELDS):
@@ -263,85 +329,35 @@ class MeteorWindow:
             nf = U.NumberField(par, getattr(p0, key), kind, lo=0, width=6)
             nf.entry.grid(row=1, column=2 * k + 1, sticky="w")
             self.nf[key] = nf
-        U.help_label(par, "Strom", "Meteorstrom für die Radiant-Zuordnung.", row=2, column=0, sticky="w")
-        self.v_shower = tk.StringVar(value=p0.shower)
-        ttk.Combobox(par, textvariable=self.v_shower, state="readonly", width=16,
-                     values=list(M.SHOWERS)).grid(row=2, column=1, columnspan=2, sticky="w", pady=4)
-        sf = ttk.Frame(par)
-        sf.grid(row=2, column=3, sticky="w")
-        U.help_label(sf, "Strenge", STRICT_TIP, row=0, column=0, sticky="w", padx=(10, 4))
-        self.cb_strict = ttk.Combobox(sf, state="readonly", width=11, values=[_(n) for n in F.LEVEL_NAMES])
-        self.cb_strict.current(F.LEVEL_NAMES.index("normal"))
-        self.cb_strict.grid(row=0, column=1, sticky="w")
-        self.cb_strict.bind("<<ComboboxSelected>>", lambda _e: self._on_strictness())
+        U.help_label(par, "Strenge", STRICT_TIP, row=2, column=0, sticky="w")
+        self.cb_strict = U.KeyCombo(par, [(n, n) for n in F.LEVEL_NAMES], "normal", on_change=self._on_strictness,
+                                    width=11)
+        self.cb_strict.grid(row=2, column=1, sticky="w", pady=4)
         U.help_label(par, "Kerne (0 = auto)", "Wie viele Bilder gleichzeitig ausgewertet werden. 0 = automatisch: "
                                               "Prozessorkerne − 1, begrenzt durch den freien Arbeitsspeicher "
                                               "(etwa 2,5 GB pro Kern bei 45 MP). 1 = nacheinander.",
-                     row=2, column=4, sticky="w", padx=(10, 4))
+                     row=2, column=2, sticky="w", padx=(10, 4))
         self.nf_workers = U.NumberField(par, 0, int, lo=0, hi=64, width=6)
-        self.nf_workers.entry.grid(row=2, column=5, sticky="w")
-        memf = ttk.Frame(par)                       # columns 7–9 of this row hold the buttons
-        memf.grid(row=2, column=6, sticky="w")
-        U.help_label(memf, "RAM-Anteil (%)", "Wie viel des gerade freien Arbeitsspeichers SSSS für gleichzeitige "
-                                             "Arbeit einplanen darf. Vor jedem Schritt (Median, FWHM, Erkennung) "
-                                             "wird neu gemessen; passen weniger Aufgaben hinein, laufen weniger "
-                                             "gleichzeitig. Kleiner = sicherer neben Siril, aber langsamer.",
-                     row=0, column=0, sticky="w", padx=(10, 4))
-        self.nf_mem = U.NumberField(memf, 55, int, lo=10, hi=90, width=6)
-        self.nf_mem.entry.grid(row=0, column=1, sticky="w")
-        mf = ttk.Frame(par)
-        mf.grid(row=3, column=0, columnspan=10, sticky="w", pady=(2, 0))
-        U.help_label(mf, "Meteor-Master", "Unregistriert: jede Spur bleibt, wo sie im eigenen Bild war – für "
-                                          "nachgeführte Aufnahmen oder als Komposit über dem Vordergrund. "
-                                          "Registriert: jede Spur wird an ihre Himmelsposition im Referenzbild "
-                                          "verschoben, alle Meteore zeigen auf den Radianten. Dafür wird jedes "
-                                          "Trefferbild mit Siril gelöst (Plate-Solve, wird gespeichert).",
-                     row=0, column=0, sticky="w")
-        self.v_mode = tk.StringVar(value="unregistriert")
-        self.v_mode.trace_add("write", lambda *_a: self._schedule_sync())
-        ttk.Radiobutton(mf, text="unregistriert", value="unregistriert", variable=self.v_mode).grid(
-            row=0, column=1, padx=(8, 0))
-        ttk.Radiobutton(mf, text="registriert (Himmel)", value="registriert", variable=self.v_mode).grid(
-            row=0, column=2, padx=(8, 0))
-        U.help_label(mf, "Referenzbild", "Bild, dessen Himmelsausschnitt und Hintergrund der registrierte "
-                                         "Master bekommt. Leer = automatisch: das gelöste Trefferbild mit den "
-                                         "meisten Sternen aus der Mitte der Nacht.",
-                     row=0, column=3, sticky="w", padx=(16, 4))
-        self.v_ref = tk.StringVar()
-        self.v_ref.trace_add("write", lambda *_a: self._schedule_sync())
-        ttk.Entry(mf, textvariable=self.v_ref, width=36).grid(row=0, column=4, sticky="w")
-        ttk.Button(mf, text="Wählen …", command=self._pick_ref).grid(row=0, column=5, padx=4)
-        U.help_label(mf, "Brennweite (mm, 0 = auto)", LENS_FOCAL_TIP, row=0, column=6, sticky="w", padx=(16, 4))
-        self.nf_focal = U.NumberField(mf, 0.0, float, lo=0, hi=2000, width=6)
-        self.nf_focal.entry.grid(row=0, column=7, sticky="w")
-        U.help_label(mf, "Projektion", LENS_PROJ_TIP, row=0, column=8, sticky="w", padx=(12, 4))
-        self.cb_proj = ttk.Combobox(mf, state="readonly", width=9, values=list(PROJ_TXT))
-        self.cb_proj.current(0)
-        self.cb_proj.grid(row=0, column=9, sticky="w")
-        U.help_label(mf, "Objektiv (DDDD)", LENS_DDDD_TIP, row=0, column=10, sticky="w", padx=(12, 4))
-        self._lens_ids = self._dddd_lenses()
-        self.cb_lens = ttk.Combobox(mf, state="readonly", width=22, values=[_(LENS_AUTO)] + list(self._lens_ids))
-        self.cb_lens.current(0)
-        self.cb_lens.grid(row=0, column=11, sticky="w")
-        U.help_label(mf, "Plate-Solve", PLAN_TIP, row=1, column=0, sticky="w", pady=(4, 0))
-        self.cb_plan = ttk.Combobox(mf, state="readonly", width=30, values=[_(k) for k in PLAN_TXT])
-        self.cb_plan.current(0)
-        self.cb_plan.grid(row=1, column=1, columnspan=3, sticky="w", padx=(8, 0), pady=(4, 0))
-        self._lens_folder = None
-        for var in (self.v_dir, self.v_raw, self.v_src):
-            var.trace_add("write", lambda *_a: self._load_lens())
-        ttk.Button(par, text="▶  Erkennen", style="Accent.TButton", command=self._detect).grid(
-            row=2, column=7, sticky="e")
-        ttk.Button(par, text="Abbrechen", command=lambda: self.worker.cancel.set()).grid(
-            row=2, column=8, sticky="e", padx=(6, 0))
-        ttk.Button(par, text="Meteor-Master erstellen", command=self._master).grid(row=2, column=9, sticky="e",
-                                                                                   padx=6)
+        self.nf_workers.entry.grid(row=2, column=3, sticky="w")
+        U.help_label(par, "RAM-Anteil (%)", "Wie viel des gerade freien Arbeitsspeichers SSSS für gleichzeitige "
+                                            "Arbeit einplanen darf. Vor jedem Schritt (Median, FWHM, Erkennung) "
+                                            "wird neu gemessen; passen weniger Aufgaben hinein, laufen weniger "
+                                            "gleichzeitig. Kleiner = sicherer neben Siril, aber langsamer.",
+                     row=2, column=4, sticky="w", padx=(10, 4))
+        self.nf_mem = U.NumberField(par, 55, int, lo=10, hi=90, width=6)
+        self.nf_mem.entry.grid(row=2, column=5, sticky="w")
+        bb = ttk.Frame(page)
+        bb.pack(fill="x", pady=8)
+        ttk.Button(bb, text="▶  Erkennen", style="Accent.TButton", command=self._detect).pack(side="left")
+        ttk.Button(bb, text="Abbrechen", command=lambda: self.worker.cancel.set()).pack(side="left", padx=6)
+        ttk.Label(page, text=STEP_NEXT[1], style="Muted.TLabel").pack(anchor="w")
 
-        body = ttk.PanedWindow(f, orient="horizontal")
+    def _build_review(self, page):
+        body = ttk.PanedWindow(page, orient="horizontal")
         body.pack(fill="both", expand=True)
         lf = ttk.Frame(body)
         body.add(lf, weight=3)
-        cols = ("sel", "frame", "file", "time", "cls", "shower", "len", "dist", "note")
+        cols = ("sel", "frame", "file", "time", "cls", "shower", "len", "dist", "clear", "note")
         # tabs per class (one list, the tab bar only filters it)
         self._tabs = RT.review_tabs(M.CLASSES, CLS_TXT)
         self._tab_key = getattr(self, "_tab_key", "meteor")       # kept across a language switch
@@ -360,7 +376,7 @@ class MeteorWindow:
         sb.pack(side="right", fill="y")
         for c, t, w in (("sel", "Master", 60), ("frame", "Bild", 50), ("file", "Datei", 110), ("time", "Zeit", 150), ("cls", "Klasse", 80),
                         ("shower", "Strom", 100), ("len", "Länge px", 70), ("dist", "Radiant °", 70),
-                        ("note", "Hinweis", 160)):
+                        ("clear", "Klarer Himmel", 90), ("note", "Hinweis", 160)):
             self.tv.heading(c, text=t)
             self.tv.column(c, width=w, stretch=c == "note", anchor="w" if c in ("file", "time", "note") else "center")
         self.tv.pack(fill="both", expand=True)
@@ -372,6 +388,14 @@ class MeteorWindow:
         self.v_advance = tk.BooleanVar(value=False)
         ca = ttk.Checkbutton(kl, text="Nach Auswahl weiter", variable=self.v_advance)
         ca.pack(side="right")
+        self._clear_labels = [_("alle")] + [f"≥ {v * 100:.0f} %" for v in RT.CLEAR_FILTER[1:]]
+        self.cb_clear = ttk.Combobox(kl, values=self._clear_labels, width=8, state="readonly")
+        self.cb_clear.current(RT.CLEAR_FILTER.index(getattr(self, "_clear_min", None)))
+        self.cb_clear.pack(side="right", padx=(0, 8))
+        self.cb_clear.bind("<<ComboboxSelected>>", lambda _e: self._on_clear_filter())
+        ttk.Label(kl, text=_("Klarer Himmel")).pack(side="right", padx=(0, 4))
+        U.tip(self.cb_clear, "Nur Spuren aus Bildern mit mindestens so viel klarem Himmel zeigen. "
+                             "Bilder ohne Messung (ältere Läufe) bleiben immer sichtbar. Ändert keine Einordnung.")
         U.tip(ca, "Nach M oder U springt die Liste zur nächsten Spur.")
         bb = ttk.Frame(lf)
         bb.pack(fill="x", pady=4)
@@ -380,12 +404,9 @@ class MeteorWindow:
         ttk.Button(bb, text="Nur Meteore", command=lambda: self._select_where(lambda t: t.cls == "meteor")).pack(
             side="left", padx=4)
         ttk.Button(bb, text="Nur Strom", command=lambda: self._select_where(
-            lambda t: t.shower == self.v_shower.get())).pack(side="left")
-        self.v_cls = tk.StringVar()
-        cbc = ttk.Combobox(bb, textvariable=self.v_cls, state="readonly", width=10,
-                           values=[_(x) for x in CLS_TXT.values()])
-        cbc.pack(side="right")
-        cbc.bind("<<ComboboxSelected>>", lambda _e: self._set_cls())
+            lambda t: t.shower == self._shower())).pack(side="left")
+        self.cb_cls = U.KeyCombo(bb, list(CLS_TXT.items()), on_change=self._set_cls, width=10)
+        self.cb_cls.pack(side="right")
         ttk.Label(bb, text="Klasse ändern:").pack(side="right", padx=4)
         rf = ttk.PanedWindow(body, orient="vertical")
         body.add(rf, weight=2)
@@ -404,11 +425,266 @@ class MeteorWindow:
         self.ov.bind("<Button-5>", lambda e: self._ov_zoom(0.8, e.x, e.y))
         self.ov.bind("<ButtonPress-1>", self._ov_press)
         self.ov.bind("<B1-Motion>", self._ov_motion)
-        self.ov.bind("<Configure>", lambda _e: self._ov_draw())
+        self.ov.bind("<Configure>", lambda _e: self._ov_configure())
         for w in (self.tv, self.ov):
             self._bind_keys(w)
-        self.logp = U.LogPanel(f, height=6)
-        self.logp.pack(fill="x")
+
+    def _build_master(self, page):
+        p0 = M.Params()
+        mf = ttk.LabelFrame(page, text="Meteor-Master", padding=6)
+        mf.pack(fill="x")
+        U.help_label(mf, "Modus", "Unregistriert: jede Spur bleibt, wo sie im eigenen Bild war – für "
+                                  "nachgeführte Aufnahmen oder als Komposit über dem Vordergrund. "
+                                  "Registriert: jede Spur wird an ihre Himmelsposition im Referenzbild "
+                                  "verschoben, alle Meteore zeigen auf den Radianten. Dafür wird jedes "
+                                  "Trefferbild mit Siril gelöst (Plate-Solve, wird gespeichert).",
+                     row=0, column=0, sticky="w")
+        self.v_mode = tk.StringVar(value="unregistriert")
+        self.v_mode.trace_add("write", lambda *_a: self._schedule_sync())
+        mm = ttk.Frame(mf)
+        mm.grid(row=0, column=1, columnspan=5, sticky="w")
+        ttk.Radiobutton(mm, text="unregistriert", value="unregistriert", variable=self.v_mode).pack(
+            side="left", padx=(8, 0))
+        ttk.Radiobutton(mm, text="registriert (Himmel)", value="registriert", variable=self.v_mode).pack(
+            side="left", padx=(8, 0))
+        U.help_label(mf, "Referenzbild", "Bild, dessen Himmelsausschnitt und Hintergrund der registrierte "
+                                         "Master bekommt. Leer = automatisch: das gelöste Trefferbild mit den "
+                                         "meisten Sternen aus der Mitte der Nacht.",
+                     row=1, column=0, sticky="w", pady=(4, 0))
+        self.v_ref = tk.StringVar()
+        self.v_ref.trace_add("write", lambda *_a: self._schedule_sync())
+        ttk.Entry(mf, textvariable=self.v_ref, width=50).grid(row=1, column=1, columnspan=4, sticky="ew",
+                                                             padx=(8, 0), pady=(4, 0))
+        ttk.Button(mf, text="Wählen …", command=self._pick_ref).grid(row=1, column=5, padx=4, pady=(4, 0))
+        U.help_label(mf, "Plate-Solve", PLAN_TIP, row=2, column=0, sticky="w", pady=(4, 0))
+        self.cb_plan = U.KeyCombo(mf, [(v, k) for k, v in PLAN_TXT.items()], "anchors", width=30)
+        self.cb_plan.grid(row=2, column=1, columnspan=3, sticky="w", padx=(8, 0), pady=(4, 0))
+        U.help_label(mf, "Dateiname", MNAME_TIP, row=3, column=0, sticky="w", pady=(4, 0))
+        self.v_mname = tk.StringVar()
+        ttk.Entry(mf, textvariable=self.v_mname, width=50).grid(row=3, column=1, columnspan=4, sticky="ew",
+                                                               padx=(8, 0), pady=(4, 0))
+        ff = ttk.Frame(mf)
+        ff.grid(row=4, column=1, columnspan=5, sticky="w", padx=(8, 0), pady=(4, 0))
+        U.help_label(ff, "Format", FMT_TIP, row=0, column=0, sticky="w")
+        self.cb_fmt = U.KeyCombo(ff, [(v, k) for k, v in FMT_TXT.items()], "both", width=10)
+        self.cb_fmt.grid(row=0, column=1, sticky="w", padx=(6, 0))
+        U.help_label(ff, "TIF-Bittiefe", DEPTH_TIP, row=0, column=2, sticky="w", padx=(16, 0))
+        self.cb_depth = U.KeyCombo(ff, [(v, k) for k, v in DEPTH_TXT.items()], 16, width=14)
+        self.cb_depth.grid(row=0, column=3, sticky="w", padx=(6, 0))
+        for cb in (self.cb_fmt, self.cb_depth):
+            cb.bind("<<ComboboxSelected>>", lambda _e: (self._mname_preview(), self._schedule_sync()))
+        self.lbl_mname = ttk.Label(mf, text="", style="Muted.TLabel")
+        self.lbl_mname.grid(row=5, column=1, columnspan=5, sticky="w", padx=(8, 0), pady=(2, 0))
+        mf.columnconfigure(4, weight=1)
+
+        lf = ttk.LabelFrame(page, text="Objektiv", padding=6)
+        lf.pack(fill="x", pady=(8, 0))
+        U.help_label(lf, "Brennweite (mm, 0 = auto)", LENS_FOCAL_TIP, row=0, column=0, sticky="w", padx=(0, 4))
+        self.nf_focal = U.NumberField(lf, 0.0, float, lo=0, hi=2000, width=6)
+        self.nf_focal.entry.grid(row=0, column=1, sticky="w")
+        U.help_label(lf, "Projektion", LENS_PROJ_TIP, row=0, column=2, sticky="w", padx=(12, 4))
+        self.cb_proj = U.KeyCombo(lf, [(v, k) for k, v in PROJ_TXT.items()], "", width=9)
+        self.cb_proj.grid(row=0, column=3, sticky="w")
+        U.help_label(lf, "Objektiv (DDDD)", LENS_DDDD_TIP, row=0, column=4, sticky="w", padx=(12, 4))
+        self._lens_ids = self._dddd_lenses()
+        self.cb_lens = U.KeyCombo(lf, [("", LENS_AUTO)] + [(i, n) for n, i in self._lens_ids.items()], "",
+                                  width=22)
+        self.cb_lens.grid(row=0, column=5, sticky="w")
+        self._lens_folder = None
+        for var in (self.v_dir, self.v_raw, self.v_src):
+            var.trace_add("write", lambda *_a: self._load_lens())
+
+        sf = ttk.LabelFrame(page, text="Strom", padding=6)
+        sf.pack(fill="x", pady=(8, 0))
+        U.help_label(sf, "Strom", "Meteorstrom für die Radiant-Zuordnung und den Strom-Filter.",
+                     row=0, column=0, sticky="w")
+        self.cb_shower = U.KeyCombo(sf, [(k, k) for k in M.SHOWERS], p0.shower, width=16,
+                                    on_change=lambda: (self._mname_preview(), self._schedule_sync()))
+        self.cb_shower.grid(row=0, column=1, sticky="w", padx=(8, 0))
+        key, label, kind, hint = RADIANT_FIELD
+        U.help_label(sf, label, hint, row=0, column=2, sticky="w", padx=(16, 4))
+        self.nf[key] = U.NumberField(sf, getattr(p0, key), kind, lo=0, hi=90, width=6)
+        self.nf[key].entry.grid(row=0, column=3, sticky="w")
+        self.v_filter = tk.BooleanVar(value=False)
+        cf = ttk.Checkbutton(sf, text="Nur Spuren des Stroms", variable=self.v_filter)
+        cf.grid(row=0, column=4, sticky="w", padx=(16, 0))
+        self.v_filter.trace_add("write", lambda *_a: self._schedule_sync())
+        U.tip(cf, FILTER_TIP)
+        for var in (self.v_mname, self.v_mode, self.v_filter):
+            var.trace_add("write", lambda *_a: self._mname_preview())
+        self.v_mname.trace_add("write", lambda *_a: self._schedule_sync())
+        self._mname_preview()
+        bb = ttk.Frame(page)
+        bb.pack(fill="x", pady=8)
+        ttk.Button(bb, text="Meteor-Master erstellen", style="Accent.TButton", command=self._master).pack(
+            side="left")
+        ttk.Button(bb, text="Abbrechen", command=lambda: self.worker.cancel.set()).pack(side="left", padx=6)
+        ttk.Label(page, text=STEP_NEXT[3], style="Muted.TLabel").pack(anchor="w")
+
+    def _build_check(self, page):
+        body = ttk.PanedWindow(page, orient="horizontal")
+        body.pack(fill="both", expand=True)
+        self.chk_canvas = tk.Canvas(body, bg="#111", highlightthickness=0)
+        body.add(self.chk_canvas, weight=3)
+        self.chk_canvas.bind("<Configure>", lambda _e: self._check_draw())
+        rf = ttk.Frame(body, padding=(8, 0, 0, 0))
+        body.add(rf, weight=1)
+        self.chk_title = ttk.Label(rf, text="", font=("Segoe UI", 10, "bold"))
+        self.chk_title.pack(anchor="w")
+        self.chk_sum = ttk.Label(rf, text="", wraplength=360, justify="left")
+        self.chk_sum.pack(anchor="w", fill="x", pady=(4, 8))
+        rf.bind("<Configure>", lambda e: self.chk_sum.configure(wraplength=max(200, e.width - 10)))
+        ttk.Label(rf, text="Spuren abseits des Radianten (Doppelklick: in der Prüfung zeigen)",
+                  style="Muted.TLabel").pack(anchor="w")
+        tf = ttk.Frame(rf)
+        tf.pack(fill="both", expand=True)
+        self.chk_tv = ttk.Treeview(tf, columns=("file", "time", "dist", "kind"), show="headings")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self.chk_tv.yview)
+        self.chk_tv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        for c, t, w in (("file", "Datei", 110), ("time", "Zeit", 70), ("dist", "Radiant °", 70),
+                        ("kind", "WCS", 80)):
+            self.chk_tv.heading(c, text=t)
+            self.chk_tv.column(c, width=w, anchor="w" if c in ("file", "time") else "center")
+        self.chk_tv.pack(fill="both", expand=True)
+        self.chk_tv.bind("<Double-1>", lambda _e: self._check_goto())
+        self._chk_img = None
+        self._chk_pil = None
+
+    # ------------------------------------------------------------------ step tabs
+    def _has_input(self):
+        return bool((self.v_raw if self.v_src.get() == "raw" else self.v_dir).get().strip()) or bool(self.trails)
+
+    def _master_path(self):
+        """Last registered master of the open project, or None if it does not exist."""
+        if not self.out_dir:
+            return None
+        # older projects do not know the last master: the unfiltered registered master of the run
+        last = getattr(self, "master_last", None)
+        auto = f"{getattr(self, 'name', '')}_meteor_master_registriert"
+        for name in ([last] if last else [auto + ".fit", auto + ".tif"]):
+            p = os.path.join(self.out_dir, name)
+            if os.path.isfile(p):
+                return p
+        return None
+
+    def _step_ok(self):
+        trails = bool(self.trails)
+        return [True, self._has_input(), trails, trails, self._master_path() is not None]
+
+    def _update_steps(self):
+        """Enable the step tabs whose precondition holds; name the missing ones in the hint line."""
+        if not hasattr(self, "steps"):
+            return
+        ok = self._step_ok()
+        for k, on in enumerate(ok):
+            self.steps.tab(k, state="normal" if on else "disabled")
+        cur = self.steps.index(self.steps.select())
+        if not ok[cur]:
+            self.steps.select(max(k for k in range(cur + 1) if ok[k]))
+        locked = [k for k, on in enumerate(ok) if not on]
+        if locked:
+            k = locked[0]
+            self.step_hint.configure(text=_("„{t}“ braucht {n}.", t=_(STEP_TITLES[k]), n=_(STEP_NEEDS[k])))
+        else:
+            self.step_hint.configure(text="")
+
+    def _goto_step(self, k):
+        if self._step_ok()[k]:
+            self.steps.select(k)
+            if k == 2:
+                self.tv.focus_set()
+
+    def _step(self):
+        return self.steps.index(self.steps.select())
+
+    # ------------------------------------------------------------------ check tab
+    def _show_check(self):
+        """Load the radiant check of the last registered master into tab 5."""
+        from ssss import radiant_check as RC
+        self._chk_pil = None
+        self.chk_tv.delete(*self.chk_tv.get_children())
+        mp = self._master_path()
+        if mp is None:
+            self.chk_title.configure(text="")
+            self.chk_sum.configure(text="")
+            self._check_draw()
+            return
+        jpg, _meta = RC.paths(mp)
+        meta = RC.load_meta(mp)
+        self.chk_title.configure(text=os.path.basename(mp))
+        if os.path.isfile(jpg):
+            from PIL import Image
+            with Image.open(jpg) as im:
+                self._chk_pil = im.convert("RGB")
+        if meta is None:
+            self.chk_sum.configure(text=_("Keine Radiant-Kontrolle zu diesem Master – bitte den registrierten "
+                                          "Master neu erstellen."))
+        else:
+            self.chk_sum.configure(text=self._check_text(meta))
+            for it in sorted((i for i in meta["items"] if not i["member"]), key=lambda i: -i["dist"]):
+                self.chk_tv.insert("", "end", iid=str(it["id"]),
+                                   values=(os.path.basename(it.get("file") or ""), (it.get("time") or "")[11:19],
+                                           f"{it['dist']:.1f}", _(it.get("kind") or "–")))
+        self._check_draw()
+
+    @staticmethod
+    def _check_text(meta):
+        s = meta["summary"]
+
+        def deg(v):
+            return "–" if v is None else f"{v:.1f}°"
+        lines = [_("{n} Spuren im Master, davon {m} im Strom {s} (Großkreis ≤ {tol:g}° am Radianten), "
+                   "{o} abseits.", n=s["n"], m=s["members"], s=_(meta["shower"]), tol=meta["tol"], o=s["off"]),
+                 _("Mittlerer Abstand (Median) der Stromspuren: {d} – Bilder mit eigenem Plate-Solve {ds} "
+                   "({ns}), Bilder mit abgeleitetem WCS {dd} ({nd}).", d=deg(s["median"]), ds=deg(s["median_solved"]),
+                   ns=s["n_solved"], dd=deg(s["median_derived"]), nd=s["n_derived"])]
+        if s["median_solved"] is not None and s["median_derived"] is not None:
+            if abs(s["median_solved"] - s["median_derived"]) <= 1.0:
+                lines.append(_("Gelöste und abgeleitete Bilder stimmen überein: Spuren abseits des Radianten "
+                               "kommen nicht von der Ausrichtung, sondern sind sporadische Meteore oder andere "
+                               "Ströme."))
+            else:
+                lines.append(_("Gelöste und abgeleitete Bilder weichen voneinander ab – die Ausrichtung der "
+                               "abgeleiteten Bilder prüfen."))
+        if not s.get("radiant_inside", True):
+            lines.append(_("Der Radiant liegt außerhalb des Bildes."))
+        lines.append(_("Grün = Strom, rot = abseits; dünne Linien = Rückverlängerung entlang des Großkreises."))
+        return "\n\n".join(lines)
+
+    def _check_draw(self):
+        c = self.chk_canvas
+        c.delete("all")
+        if self._chk_pil is None:
+            c.create_text(max(20, c.winfo_width() // 2), max(20, c.winfo_height() // 2), fill="#888",
+                          text=_("Noch keine Radiant-Kontrolle – sie entsteht mit dem registrierten Master."))
+            return
+        from PIL import Image, ImageTk
+        cw, ch = max(10, c.winfo_width()), max(10, c.winfo_height())
+        iw, ih = self._chk_pil.size
+        f = min(cw / iw, ch / ih)
+        im = self._chk_pil.resize((max(1, int(iw * f)), max(1, int(ih * f))), Image.LANCZOS)
+        self._chk_img = ImageTk.PhotoImage(im)
+        c.create_image(cw // 2, ch // 2, image=self._chk_img)
+
+    def _check_goto(self):
+        sel = self.chk_tv.selection()
+        if sel:
+            self._goto_trail(sel[0])
+
+    def _goto_trail(self, iid):
+        """Show trail iid in the review: its class tab, selected and focused."""
+        t = next((t for t in self.trails if str(t.id) == str(iid)), None)
+        if t is None:
+            return
+        self.steps.select(2)
+        keys = [k for k, _t, pred in self._tabs if pred(t)]
+        if keys and self._tab_key not in keys:
+            self._tab_key = keys[0]
+        self._fill()
+        if self.tv.exists(str(t.id)):
+            self._goto(str(t.id))
+            self.tv.focus_set()
 
     def _pick_dir(self, var, kind="folder"):
         d = filedialog.askdirectory(parent=self.top)
@@ -448,19 +724,18 @@ class MeteorWindow:
             return {}
 
     def _plan_mode(self):
-        return list(PLAN_TXT.values())[max(0, self.cb_plan.current())]
+        return self.cb_plan.key("anchors")
 
     def _set_plan_mode(self, mode):
-        vals = list(PLAN_TXT.values())
-        self.cb_plan.current(vals.index(mode) if mode in vals else 0)
+        if not self.cb_plan.set_key(mode):
+            self.cb_plan.set_key("anchors")
 
     def _lens_choice(self):
-        i = self.cb_lens.current()
-        return list(self._lens_ids.values())[i - 1] if i > 0 else ""
+        return self.cb_lens.key("")
 
     def _set_lens_choice(self, ref):
-        names = [n for n, i in self._lens_ids.items() if ref and (i == ref or n == ref)]
-        self.cb_lens.current(1 + list(self._lens_ids).index(names[0]) if names else 0)
+        ids = [i for n, i in self._lens_ids.items() if ref and (i == ref or n == ref)]
+        self.cb_lens.set_key(ids[0] if ids else "")
 
     def _load_lens(self):
         """Show the user values of the input folder's lens file."""
@@ -471,8 +746,8 @@ class MeteorWindow:
         from aaaa_common import lens_sidecar as LS
         e = LS.read(d) if d else {}
         self.nf_focal.set(LS._num(e.get("focal_mm")))
-        vals = list(PROJ_TXT.values())
-        self.cb_proj.current(vals.index(e.get("projection")) if e.get("projection") in vals else 0)
+        if not self.cb_proj.set_key(e.get("projection") or ""):
+            self.cb_proj.set_key("")
         self._set_lens_choice(str(e.get("lens", "") or ""))
 
     def _store_lens(self):
@@ -481,15 +756,23 @@ class MeteorWindow:
         if not d:
             return
         from aaaa_common import lens_sidecar as LS
-        proj = list(PROJ_TXT.values())[max(0, self.cb_proj.current())]
+        proj = self.cb_proj.key("")
         try:
             if LS.set_user(d, focal_mm=self.nf_focal.get(0.0), projection=proj, lens=self._lens_choice()):
                 self.logp.write(_("Objektivdatei gespeichert: {f}", f=LS.path_for(d)))
         except OSError as e:
             self.logp.write(_("Objektivdatei nicht gespeichert: {e}", e=e))
 
+    def _shower(self):
+        """Key of the chosen shower (meteors.SHOWERS); the list shows translated names."""
+        return self.cb_shower.key(M.Params().shower)
+
+    def _set_shower(self, name):
+        """Select a shower by key; translated names from projects of an English session are mapped back."""
+        self.cb_shower.set_key(shower_key(name))
+
     def _params(self):
-        p = M.Params(shower=self.v_shower.get())
+        p = M.Params(shower=self._shower())
         for key, nf in self.nf.items():
             setattr(p, key, nf.get(getattr(p, key)))
         return p
@@ -569,7 +852,7 @@ class MeteorWindow:
                               m=n["meteor"], s=n["satellit"], f=n["flugzeug"], u=n["unsicher"], a=n["artefakt"]))
             self._ov.update(frame=None, img=None)
             self._crop_cache.clear()
-            self._fill(focus_first=True)
+            self._after_trails(review=True)
         self.worker.start(job, on_done=done, title="Suche Spuren …")
 
     def _detect_raw(self, restart=False):
@@ -637,7 +920,7 @@ class MeteorWindow:
                               m=n["meteor"], s=n["satellit"], f=n["flugzeug"], u=n["unsicher"], a=n["artefakt"]))
             self._ov.update(frame=None, img=None)
             self._crop_cache.clear()
-            self._fill(focus_first=True)
+            self._after_trails(review=True)
         self.worker.start(job, on_done=done, title="RAW-Batches …")
 
     # ------------------------------------------------------------------ list
@@ -645,7 +928,20 @@ class MeteorWindow:
     def _values(t):
         return (("☑" if t.selected else "☐") + (" ✓" if RT.is_confirmed(t) else ""), t.frame + 1, os.path.basename(t.file or ""),
                 t.time[:19].replace("T", " "), _(CLS_TXT[t.cls]),
-                t.shower, f"{t.length:.0f}", f"{t.radiant_dist:.1f}" if t.radiant_dist >= 0 else "–", _(t.note))
+                t.shower, f"{t.length:.0f}", f"{t.radiant_dist:.1f}" if t.radiant_dist >= 0 else "–", RT.clear_text(t),
+                _(t.note))
+
+    def _after_trails(self, review=False, step=None):
+        """A new trail list (detection or opened project): fill the review, unlock the steps, load the check."""
+        self._fill(focus_first=True)
+        self._update_steps()
+        self._mname_preview()                    # the run name is known only now
+        self._show_check()
+        ok = self._step_ok()
+        if step is not None and 0 <= step < len(ok) and ok[step]:
+            self.steps.select(step)
+        elif review or step is not None:
+            self._goto_step(2 if ok[2] else 0)
 
     def _fill(self, focus_first=False, first_row=False):
         """Fill the list with the trails of the active tab. focus_first: after a detection or opening a project
@@ -662,8 +958,9 @@ class MeteorWindow:
         sel = self.tv.selection()
         self.tv.delete(*self.tv.get_children())
         self._by_id = {str(t.id): t for t in self.trails}
+        cmin = getattr(self, "_clear_min", None)
         for t in self.trails:
-            if pred(t):
+            if pred(t) and RT.clear_ok(t, cmin):
                 self.tv.insert("", "end", iid=str(t.id), values=self._values(t))
         self._tab_titles()
         keep = [s for s in sel if self.tv.exists(s)]
@@ -679,6 +976,10 @@ class MeteorWindow:
             self._status()
         if focus_first or first_row:
             self.tv.focus_set()
+
+    def _on_clear_filter(self):
+        self._clear_min = RT.CLEAR_FILTER[self.cb_clear.current()]
+        self._fill(first_row=True)
 
     def _tab_titles(self):
         counts = RT.tab_counts(self.trails, self._tabs)
@@ -732,11 +1033,10 @@ class MeteorWindow:
 
     # ------------------------------------------------------------------ strictness
     def _strictness(self):
-        i = self.cb_strict.current()
-        return F.LEVEL_NAMES[i] if 0 <= i < len(F.LEVEL_NAMES) else "normal"
+        return self.cb_strict.key("normal")
 
     def _set_strictness(self, level):
-        self.cb_strict.current(F.LEVEL_NAMES.index(F.level_name(level)))
+        self.cb_strict.set_key(F.level_name(level))
 
     def _run_shape(self):
         """(image shape, classification parameters) of the loaded run, or (None, params)."""
@@ -779,8 +1079,10 @@ class MeteorWindow:
         self._changed(self.trails)
 
     def _set_cls(self):
-        rev = {_(v): k for k, v in CLS_TXT.items()}
-        c = rev.get(self.v_cls.get())
+        c = self.cb_cls.key()
+        self.cb_cls.set_key(None)                                  # action list: no lasting selection
+        if c is None:
+            return
         ts = [self._trail(i) for i in self.tv.selection()]
         for t in ts:
             RT.unconfirm(t)
@@ -913,7 +1215,10 @@ class MeteorWindow:
             workers=self.nf_workers.get(0), mem_budget=self.nf_mem.get(55),
             batch=dict(size=self.nf_batch.get(40), overlap=self.nf_overlap.get(4),
                        register=bool(self.v_register.get()), prefetch=bool(self.v_prefetch.get())),
-            master=dict(mode=self.v_mode.get(), ref=self.v_ref.get().strip(), plan=self._plan_mode()),
+            master=dict(mode=self.v_mode.get(), ref=self.v_ref.get().strip(), plan=self._plan_mode(),
+                        filter=bool(self.v_filter.get()), last=self.master_last or "",
+                        name=self.v_mname.get().strip(), format=self._fmt(), depth=self._depth()),
+            step=self._step(),
             frames=list(self.batch.files or []) if raw else list(self.files),
             ref_image=self.ref_path, trails=SP.trails_to_list(self.trails))
         try:
@@ -930,13 +1235,10 @@ class MeteorWindow:
 
     def _refresh_recent(self):
         lst = SP.recent(U.load_config())
-        self._recent = {os.path.dirname(os.path.dirname(p)): p for p in lst}
-        self.cb_project.configure(values=list(self._recent))
-        cur = self.project_path and os.path.dirname(os.path.dirname(self.project_path))
-        self.v_project.set(cur or "")
+        self.cb_project.set_items([(p, os.path.dirname(os.path.dirname(p))) for p in lst], self.project_path)
 
     def _open_recent(self):
-        p = getattr(self, "_recent", {}).get(self.v_project.get())
+        p = self.cb_project.key()
         if p:
             self._open_ssss_project(p)
 
@@ -970,7 +1272,7 @@ class MeteorWindow:
         self.v_wcs.set(inp.get("wcs") or "")
         for key, nf in self.nf.items():
             nf.set(getattr(p, key))
-        self.v_shower.set(p.shower)
+        self._set_shower(p.shower)
         self._set_strictness(SP.strictness(d))
         self.nf_workers.set(int(d.get("workers", 0)))
         self.nf_mem.set(int(d.get("mem_budget", 55)))
@@ -981,6 +1283,13 @@ class MeteorWindow:
         self.v_mode.set(m.get("mode") or "unregistriert")
         self.v_ref.set(m.get("ref") or "")
         self._set_plan_mode(m.get("plan") or "anchors")
+        ms = SP.master_settings(d)
+        self.v_filter.set(ms["filter"])
+        self.v_mname.set(ms["name"])
+        self._set_fmt(ms["format"])
+        self._set_depth(ms["depth"])
+        self._mname_preview()
+        self.master_last = ms["last"]
         frames = d.get("frames", [])
         self.out_dir = os.path.dirname(pp)
         self.name = d.get("name") or os.path.basename(folder.rstrip("/\\")) or "serie"
@@ -1008,7 +1317,8 @@ class MeteorWindow:
                               n=missing, m=len(frames)))
         self._ov.update(frame=None, img=None)
         self._crop_cache.clear()
-        self._fill(focus_first=True)
+        st = SP.step(d, len(STEP_TITLES))
+        self._after_trails(step=2 if st is None else st)
         if not raw:
             self._load_ref()
 
@@ -1059,18 +1369,20 @@ class MeteorWindow:
         h.focus_set()
 
     def _switch_language(self):
-        lang = {n: k for k, n in LANGUAGES}.get(self.v_lang.get(), "de")
+        lang = self.cb_lang.key("de")
         if lang == i18n.LANG:
             return
         keep = dict(src=self.v_src.get(), dir=self.v_dir.get(), raw=self.v_raw.get(),
-                    wcs=self.v_wcs.get(), shower=self.v_shower.get(), register=self.v_register.get(),
+                    wcs=self.v_wcs.get(), shower=self._shower(), register=self.v_register.get(),
                     advance=self.v_advance.get(), prefetch=self.v_prefetch.get(), workers=self.nf_workers.get(0),
                     mem=self.nf_mem.get(55),
                     mode=self.v_mode.get(), ref=self.v_ref.get(),
                     batch=self.nf_batch.get(40), overlap=self.nf_overlap.get(4),
                     nf={k: nf.get(0) for k, nf in self.nf.items()}, sel=self.tv.selection(),
-                    focal=self.nf_focal.get(0.0), proj=self.cb_proj.current(), lens=self._lens_choice(),
-                    plan=self._plan_mode(), strict=self._strictness())
+                    focal=self.nf_focal.get(0.0), proj=self.cb_proj.key(""), lens=self._lens_choice(),
+                    plan=self._plan_mode(), strict=self._strictness(), filter=self.v_filter.get(),
+                    mname=self.v_mname.get(), fmt=self._fmt(), depth=self._depth(),
+                    step=self._step())
         i18n.set_language(lang)
         cfg = U.load_config()
         cfg["language"] = lang
@@ -1079,9 +1391,9 @@ class MeteorWindow:
             c.destroy()
         self._help = None
         self._build()
-        self.top.title(_("SSSS – Meteore: Erkennung und Meteor-Master"))
+        self.top.title(TITLE)
         for var, k in ((self.v_src, "src"), (self.v_dir, "dir"), (self.v_raw, "raw"),
-                       (self.v_wcs, "wcs"), (self.v_shower, "shower"), (self.v_register, "register"),
+                       (self.v_wcs, "wcs"), (self.v_register, "register"),
                        (self.v_advance, "advance"), (self.v_prefetch, "prefetch"), (self.v_mode, "mode"),
                        (self.v_ref, "ref")):
             var.set(keep[k])
@@ -1092,12 +1404,22 @@ class MeteorWindow:
         for k, v in keep["nf"].items():
             self.nf[k].set(v)
         self.nf_focal.set(keep["focal"])
-        self.cb_proj.current(max(0, keep["proj"]))
+        self.cb_proj.set_key(keep["proj"])
         self._set_lens_choice(keep["lens"])
         self._set_plan_mode(keep["plan"])
         self._set_strictness(keep["strict"])
+        self.v_filter.set(keep["filter"])
+        self._set_shower(keep["shower"])
+        self.v_mname.set(keep["mname"])
+        self._set_fmt(keep["fmt"])
+        self._set_depth(keep["depth"])
+        self._mname_preview()
         self.worker.logp = self.logp
         self._fill()
+        self._update_steps()
+        self._show_check()
+        if self._step_ok()[keep["step"]]:
+            self.steps.select(keep["step"])
         sel = [s for s in keep["sel"] if self.tv.exists(s)]
         if sel:
             self._goto(sel[0])
@@ -1175,10 +1497,17 @@ class MeteorWindow:
         st, img = self._ov, self._ov["img"]
         if img is None:
             return
+        # a hidden step tab has no canvas size yet: fit again once the canvas is shown (<Configure>)
+        st["refit"] = not self.ov.winfo_ismapped() or self.ov.winfo_width() <= 1
         cw, ch = max(50, self.ov.winfo_width()), max(50, self.ov.winfo_height())
         pw, ph = img.size
         z = min(cw / pw, ch / ph)
         st.update(z=z, ox=(pw - cw / z) / 2, oy=(ph - ch / z) / 2)
+
+    def _ov_configure(self):
+        if self._ov.get("refit"):
+            self._ov_fit()
+        self._ov_draw()
 
     def _ov_fit_draw(self):
         self._ov_fit()
@@ -1320,39 +1649,101 @@ class MeteorWindow:
                           text=f"{_('Bild')} {t0.frame + 1} · {t0.file} · {len(trails)} {_('Spur(en)')} · "
                                f"{z / f:.2g}×")
 
+    def _master_stem(self, mode=None, p=None, filt=None):
+        p = p or self._params()
+        return M.master_stem(self.v_mname.get(), getattr(self, "name", None) or "serie", mode or self.v_mode.get(),
+                             p.shower, self.v_filter.get() if filt is None else filt)
+
+    def _fmt(self):
+        return self.cb_fmt.key("both")
+
+    def _set_fmt(self, key):
+        if not self.cb_fmt.set_key(key):
+            self.cb_fmt.set_key("both")
+
+    def _depth(self):
+        return self.cb_depth.key(16)
+
+    def _set_depth(self, d):
+        if not self.cb_depth.set_key(d):
+            self.cb_depth.set_key(16)
+
+    @staticmethod
+    def _master_files(stem, fmt):
+        """Files a master build writes (main file first)."""
+        return {"both": [stem + ".fit", stem + ".tif"], "fit": [stem + ".fit"], "tif": [stem + ".tif"]}[fmt]
+
+    def _mname_preview(self):
+        if not hasattr(self, "lbl_mname") or not hasattr(self, "cb_depth"):
+            return
+        try:
+            stem = M.master_stem(self.v_mname.get(), getattr(self, "name", None) or "serie", self.v_mode.get(),
+                                 self._shower(), bool(self.v_filter.get()))
+        except tk.TclError:
+            return
+        fmt = self._fmt()
+        self.cb_depth.configure(state="disabled" if fmt == "fit" else "readonly")
+        names = self._master_files(stem, fmt)
+        if fmt != "fit":
+            names[-1] += f" ({self._depth()} Bit)"
+        self.lbl_mname.configure(text=_("Wird gespeichert als: {f}", f=" · ".join(names)))
+
+    def _build_target(self, stem, fmt):
+        """FIT the builders write: the final file, or a temporary one when only a TIF is kept."""
+        if fmt == "tif":
+            os.makedirs(os.path.join(self.out_dir, "work"), exist_ok=True)
+            return os.path.join(self.out_dir, "work", "master_tmp.fit")
+        return os.path.join(self.out_dir, stem + ".fit")
+
+    def _finish_master(self, w, fit, stem, fmt, depth):
+        """Write the TIF (by SSSS, without Siril) and drop the temporary FIT. -> written files, main first"""
+        from aaaa_common.imgops import write_tiff
+        files = [os.path.join(self.out_dir, f) for f in self._master_files(stem, fmt)]
+        if fmt in ("both", "tif"):
+            data, _hdr = read_fits(fit)
+            write_tiff(files[-1], data, depth)
+            w.log(_("TIF ({d} Bit): {f}", d=depth, f=files[-1]))
+        if fmt == "tif":
+            try:
+                os.remove(fit)
+            except OSError:
+                pass
+        return files
+
     def _master(self):
         if not self.trails or self.worker.busy():
             return
 
         mode, ref_src, p = self.v_mode.get(), self.v_ref.get().strip() or None, self._params()
+        filt = bool(self.v_filter.get())
         if mode == "registriert" and self.siril is None:
             messagebox.showerror("SSSS", _("Der registrierte Master braucht Siril (Plate-Solve)."), parent=self.top)
             return
+        stem = self._master_stem(mode, p, filt)
+        fmt, depth = self._fmt(), self._depth()
+        exist = [f for f in self._master_files(stem, fmt) if os.path.isfile(os.path.join(self.out_dir, f))]
+        if self.v_mname.get().strip() and exist:
+            if not messagebox.askyesno("SSSS", _("{f} gibt es schon. Überschreiben?", f=", ".join(exist)),
+                                       parent=self.top):
+                return
         self._store_lens()
 
         def job(w):
             os.makedirs(self.out_dir, exist_ok=True)
             if mode == "registriert":
-                return self._sky_master_job(w, ref_src, p)
-            out = os.path.join(self.out_dir, f"{self.name}_meteor_master_unregistriert.fit")
+                return self._sky_master_job(w, ref_src, p, filt, stem, fmt, depth)
+            out = self._build_target(stem, fmt)
+            source_of = self._source_of()
+            trails = self.trails
+            if filt:
+                trails = self._filter_unregistered(w, p, source_of)
             if self.batch is not None:
-                M.build_master_from_crops(self.trails, out, self.header, log=w.log)
-                source_of = self.batch.source
+                M.build_master_from_crops(trails, out, self.header, log=w.log)
             else:
-                M.build_master(self.files, self.trails, self.ref, out, self.header, w.log)
-                files = self.files
-                source_of = lambda f: files[f] if 0 <= f < len(files) else None  # noqa: E731
+                M.build_master(self.files, trails, self.ref, out, self.header, w.log)
             M.sync_frames(self.trails, source_of, os.path.join(self.out_dir, FRAMES_DIR), w.log)
             M.save_csv(os.path.join(self.out_dir, f"{self.name}_spuren.csv"), self.trails)
-            res = [out]
-            if self.siril is not None:
-                from aaaa_common import siril_cmds as C
-                from aaaa_common.siril_adapter import SirilRunner
-                r = SirilRunner(self.siril, w.log)
-                r.run(C.load(res[-1]))
-                r.run(C.savetif(os.path.splitext(res[-1])[0]))
-                res.append(os.path.splitext(res[-1])[0] + ".tif")
-            return res
+            return self._finish_master(w, out, stem, fmt, depth)
 
         def done(ok, r):
             if not ok:
@@ -1363,11 +1754,48 @@ class MeteorWindow:
             for t in self.trails:               # radiant column after solving
                 if self.tv.exists(str(t.id)):
                     self.tv.item(str(t.id), values=self._values(t))
+            if mode == "registriert":
+                self.master_last = os.path.basename(r[0])
+                self._update_steps()
+                self._show_check()
+                self.steps.select(4)
             self._save_project()
         self.worker.start(job, on_done=done, title="Meteor-Master …")
 
-    def _sky_master_job(self, w, ref_src, p):
-        """Registered master: solve the hit frames, warp the crops into the reference frame's sky geometry."""
+    def _filter_log(self, w, p, keep, off, nowcs):
+        w.log(_("Strom-Filter {s} (≤ {tol:g}°): {k} Spuren im Master, {o} abseits des Radianten, {n} ohne WCS – "
+                "die Auswahl bleibt unverändert", s=_(p.shower), tol=p.radiant_tol, k=len(keep), o=len(off),
+                n=len(nowcs)))
+
+    def _filter_unregistered(self, w, p, source_of):
+        """Shower filter without a new plate solve: WCS from an earlier registered run or the solved image."""
+        from ssss import sky_master as S
+        times = {t.frame: t.time for t in self.trails}
+        wmap = S.frame_wcs_map(self.out_dir, source_of, sorted(times), times)
+        if wmap:
+            wcs_of = wmap.get
+        elif self.header is not None and "CTYPE1" in self.header:
+            from astropy.wcs import WCS
+            one = WCS(self.header, naxis=2)
+            wcs_of = lambda _f: one  # noqa: E731
+        else:
+            raise RuntimeError(_("Der Strom-Filter braucht die Himmelsausrichtung: zuerst einen registrierten "
+                                 "Master erstellen oder ein gelöstes Bild angeben."))
+        M.assign_radiant(self.trails, p, wcs_of, set_class=False)
+        keep, off, nowcs = M.filter_shower(self.trails, p, wcs_of)
+        self._filter_log(w, p, keep, off, nowcs)
+        self._require_trails(keep, p)
+        return keep
+
+    @staticmethod
+    def _require_trails(keep, p):
+        if not keep:
+            raise RuntimeError(_("Nach dem Strom-Filter {s} bleibt keine Spur übrig – kein Master geschrieben.",
+                                 s=_(p.shower)))
+
+    def _sky_master_job(self, w, ref_src, p, filt=False, stem=None, fmt="both", depth=16):
+        """Registered master: solve the hit frames, warp the crops into the reference frame's sky geometry,
+        then draw the radiant check."""
         from ssss import sky_master as S
         from aaaa_common.siril_adapter import SirilRunner
         if not any(t.selected and t.extra.get("crop") for t in self.trails):
@@ -1376,7 +1804,9 @@ class MeteorWindow:
         r = SirilRunner(self.siril, w.log, w.progress)
         r.cancel = w.cancel
         source_of = self._source_of()
-        out = os.path.join(self.out_dir, f"{self.name}_meteor_master_registriert.fit")
+        stem = stem or f"{self.name}_meteor_master_registriert"
+        out = self._build_target(stem, fmt)
+        main = os.path.join(self.out_dir, self._master_files(stem, fmt)[0])
         mode = self._plan_mode()
         plan = dict(mode=mode)
         if mode != "hits":
@@ -1388,14 +1818,49 @@ class MeteorWindow:
                             "Sprungkandidaten"))
             else:
                 plan.update(sources={i: f for i, f in enumerate(self.files)}, patterns=None)
-        out, _info, _skipped, _ref = S.sky_master(self.trails, source_of, r, self.out_dir, out, w.log, w.progress,
-                                                  ref_source=ref_src, plan=plan)
+        got = {}
+
+        def keep(trails, wcs_of):
+            got["wcs_of"] = wcs_of
+            M.assign_radiant(trails, p, wcs_of, set_class=False)
+            if not filt:
+                return trails
+            k, off, nowcs = M.filter_shower(trails, p, wcs_of)
+            self._filter_log(w, p, k, off, nowcs)
+            self._require_trails(k, p)
+            return k
+        out, _info, skipped, _ref = S.sky_master(self.trails, source_of, r, self.out_dir, out, w.log, w.progress,
+                                                 ref_source=ref_src, plan=plan, keep=keep)
         times = {t.frame: t.time for t in self.trails}
         wmap = S.frame_wcs_map(self.out_dir, source_of, sorted(times), times)
         M.assign_radiant(self.trails, p, wmap, set_class=False)
         M.sync_frames(self.trails, source_of, os.path.join(self.out_dir, FRAMES_DIR), w.log)
         M.save_csv(os.path.join(self.out_dir, f"{self.name}_spuren.csv"), self.trails)
-        from aaaa_common import siril_cmds as C
-        r.run(C.load(out))
-        r.run(C.savetif(os.path.splitext(out)[0]))
-        return [out, os.path.splitext(out)[0] + ".tif"]
+        # radiant check of the trails that went into this master
+        wcs_of = got.get("wcs_of") or wmap.get
+        skip = {t.id for t in skipped}
+        used = [t for t in self.trails if t.selected and t.extra.get("crop") and t.id not in skip
+                and wcs_of(t.frame) is not None and (not filt or M.on_radiant(t, p, wcs_of(t.frame)))]
+        try:
+            self._radiant_check(w, out, used, wcs_of, p, source_of, main)
+        except Exception as e:  # noqa: BLE001 – the master itself is written; the check is an extra
+            w.log(_("Radiant-Kontrolle nicht erstellt: {e}", e=e))
+        return self._finish_master(w, out, stem, fmt, depth)
+
+    def _radiant_check(self, w, master, used, wcs_of, p, source_of, main=None):
+        """Check image of the master FIT `master`, named after the kept main file `main` (FIT or TIF)."""
+        from astropy.io import fits
+        from astropy.wcs import WCS
+        from ssss import radiant_check as RC
+        if p.shower not in M.SHOWERS:
+            return
+        ref_wcs = WCS(fits.getheader(master), naxis=2)
+        kinds = RC.wcs_kinds(self.out_dir, sorted({t.frame for t in used}), source_of)
+        main = main or master
+        jpg, _meta = RC.paths(main)
+        geo = RC.render(master, lambda sc, sh: RC.geometry(used, wcs_of, ref_wcs, p.shower, p.radiant_tol, sh, sc,
+                                                           kinds), jpg)
+        RC.save_meta(main, geo, [t.id for t in used])
+        s = geo["summary"]
+        w.log(_("Radiant-Kontrolle: {m} von {n} Spuren im Strom, {o} abseits -> {f}", m=s["members"], n=s["n"],
+                o=s["off"], f=jpg))

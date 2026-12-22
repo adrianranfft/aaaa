@@ -9,6 +9,7 @@ Project guidelines live as one file per topic in `.claude/rules/` (index: `.clau
 | Rule file | Topic |
 |---|---|
 | `.claude/rules/tool-naming.md` | Every tool name consists of **four identical letters** (PPPP, SSSS, ...), one letter per tool, four-word expansion |
+| `.claude/rules/dropdown-keys.md` | Dropdowns work with **technical keys** (`ui_common.KeyCombo`); translated labels are never read back as data |
 
 ## OpenSpec is mandatory
 

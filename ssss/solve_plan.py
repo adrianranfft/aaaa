@@ -21,6 +21,7 @@ import re
 
 import numpy as np
 
+from ssss.clear_sky import CLEAR_SOLVE_MIN, is_clouded
 from ssss.sky_master import parse_time, shifted_wcs, wcs_from_header_text, wcs_to_text
 
 MIN_STARS = 15            # fewer stars: frame counts as cloudy (no statement)
@@ -37,6 +38,11 @@ ROLL_TOL = 0.25           # degrees: same rotation about the optical axis (singl
 MEAN_WINDOW_S = 1800.0    # mean pose: solved frames of the setup within ±30 min …
 MEAN_MAX = 9              # … at most this many, nearest in time (slow creep of the mount stays local)
 MODES = ("anchors", "all", "hits")
+TOL_FACTOR_CENTRE = 6.0   # measured tolerance (change ssss-setup-tolerance): factor × median difference of
+TOL_FACTOR_ROLL = 6.0     # consecutive solves, never below CENTRE_TOL / ROLL_TOL
+TOL_MIN_PAIRS = 4         # fewer pairs: the fixed values
+TOL_MOVE = (1.5, 3.0)     # pair differences above this (centre °, roll °) are camera moves, not scatter: not measured
+TOL_MAX = (0.6, 1.0)      # ceiling of the measured tolerance; below the smallest real move seen (0.7° / 0.76°)
 
 
 # ----------------------------------------------------------------------------- star patterns
@@ -118,16 +124,29 @@ def pose_difference(wa, ta, wb, tb, shape):
     return centre, roll
 
 
-def same_setup(wa, ta, wb, tb, shape):
+def measure_tolerance(diffs):
+    """Setup tolerance from the solve scatter of a run (design D1 of ssss-setup-tolerance).
+    diffs: [(centre °, roll °)] of consecutive solved frames. -> (centre tol °, roll tol °)"""
+    diffs = [d for d in diffs if d[0] <= TOL_MOVE[0] and d[1] <= TOL_MOVE[1]]
+    if len(diffs) < TOL_MIN_PAIRS:
+        return CENTRE_TOL, ROLL_TOL
+    c = float(np.median([d[0] for d in diffs]))
+    r = float(np.median([d[1] for d in diffs]))
+    return (min(TOL_MAX[0], max(CENTRE_TOL, TOL_FACTOR_CENTRE * c)),
+            min(TOL_MAX[1], max(ROLL_TOL, TOL_FACTOR_ROLL * r)))
+
+
+def same_setup(wa, ta, wb, tb, shape, tol=None):
     c, r = pose_difference(wa, ta, wb, tb, shape)
-    return c <= CENTRE_TOL and r <= ROLL_TOL
+    tc, tr = tol or (CENTRE_TOL, ROLL_TOL)
+    return c <= tc and r <= tr
 
 
 def _cd(w):
     return np.array(w.wcs.cd if w.wcs.has_cd() else w.wcs.get_pc() * np.asarray(w.wcs.cdelt)[:, None], float)
 
 
-def mean_pose(members, t_ref, shape):
+def mean_pose(members, t_ref, shape, tol=None):
     """
     Mean pose of one fixed setup: every member (wcs, time) shifted to t_ref, then the median of the pointing
     (unit vectors of CRVAL) and of the CD matrix. Only for solutions with the same geometry (CRPIX, projection,
@@ -154,7 +173,7 @@ def mean_pose(members, t_ref, shape):
         m.wcs.pc = cd / np.asarray(m.wcs.cdelt)[:, None]
     m.wcs.set()
     for w, t in members:
-        if not same_setup(m, t_ref, w, t, shape):
+        if not same_setup(m, t_ref, w, t, shape, tol):
             return None
     return m
 
@@ -208,11 +227,20 @@ class Plan:
         self.tried = set()
         self.solves = 0
         self.unknown = []                        # (pos a, pos b): frames strictly between get no WCS
+        self.tol = (CENTRE_TOL, ROLL_TOL)
+        self.tol_pairs = 0
+        self.clouded = {f for f in self.src if is_clouded(pats.get(f))}   # change ssss-clear-sky
+        self.skipped = set()                     # clouded frames not handed to the solver
 
     # -------------------------------------------------------------- single frames
     def _solve(self, frames):
-        """Solve frames (cached in the solver). -> {frame: rec}"""
+        """Solve frames (cached in the solver); clouded frames are never handed over. -> {frame: rec}"""
         frames = [f for f in frames if f not in self.tried]
+        cl = [f for f in frames if f in self.clouded]
+        if cl:
+            self.skipped.update(cl)
+            self.tried.update(cl)
+            frames = [f for f in frames if f not in self.clouded]
         if not frames:
             return {}
         self.tried.update(frames)
@@ -231,15 +259,36 @@ class Plan:
 
     def _same(self, a, b):
         r = self._rec(a)
-        return same_setup(self._wcs(a), self.t[a], self._wcs(b), self.t[b], tuple(r["shape"]))
+        return same_setup(self._wcs(a), self.t[a], self._wcs(b), self.t[b], tuple(r["shape"]), self.tol)
+
+    def measure(self, frames):
+        """Measure the setup tolerance from consecutive solved frames (in time order) and log it."""
+        solved = [f for f in sorted(frames, key=lambda f: self.pos.get(f, -1)) if f in self.pos and self._ok(f)]
+        diffs = [pose_difference(self._wcs(a), self.t[a], self._wcs(b), self.t[b], tuple(self._rec(a)["shape"]))
+                 for a, b in zip(solved, solved[1:])]
+        self.tol = measure_tolerance(diffs)
+        self.tol_pairs = sum(1 for d in diffs if d[0] <= TOL_MOVE[0] and d[1] <= TOL_MOVE[1])
+        scale = self._scale(solved[0]) if solved else None
+        px = f" (≈ {self.tol[0] / scale:.0f} px)" if scale else ""
+        moves = len(diffs) - self.tol_pairs
+        src = (f"aus {self.tol_pairs} Paaren" + (f", {moves} Kamerabewegung(en) nicht mitgezählt" if moves else "")
+               if self.tol_pairs >= TOL_MIN_PAIRS else "feste Werte (zu wenige Lösungen)")
+        self.log(f"Aufstellungs-Toleranz: Mitte {self.tol[0]:.2f}°{px}, Drehung {self.tol[1]:.2f}° – {src}")
+        return self.tol
+
+    def _scale(self, f):
+        try:
+            return float(np.sqrt(abs(np.linalg.det(_cd(self._wcs(f))))))
+        except Exception:  # noqa: BLE001
+            return None
 
     def _rank(self, frames, mid):
         """Order of tries: frames with known many stars first, cloudy last, then nearest to mid."""
-        return sorted(frames, key=lambda f: (f in self.cloudy, -max(self.stars.get(f, -1), 0),
+        return sorted(frames, key=lambda f: (f in self.clouded, f in self.cloudy, -max(self.stars.get(f, -1), 0),
                                              abs(self.pos[f] - mid)))
 
     def _try(self, frames, mid):
-        for f in self._rank(frames, mid)[:TRIES]:
+        for f in [g for g in self._rank(frames, mid) if g not in self.clouded][:TRIES]:
             self._solve([f])
             if self._ok(f):
                 return f
@@ -303,6 +352,7 @@ class Plan:
                 self.log(f"  Fenster {k + 1} (Bilder {w[0] + 1}–{w[-1] + 1}): kein Prüfbild lösbar")
             else:
                 anchors.append(f)
+        self.measure(anchors)
         for a, b in zip(anchors, anchors[1:]):
             self._split(a, b)
 
@@ -312,6 +362,7 @@ class Plan:
         for i in range(0, len(allf), 25):
             self.progress(f"Plate-Solve {i + 1}/{len(allf)}", i / max(1, len(allf)))
             self._solve(allf[i:i + 25])
+        self.measure(self.order)
 
     # -------------------------------------------------------------- result
     def _in_unknown(self, p):
@@ -369,7 +420,7 @@ class Plan:
             return None
         key = (g, tuple(near))
         if key not in self._means:
-            mw = mean_pose([(self._wcs(x), self.t[x]) for x in near], tg, tuple(self._rec(g)["shape"]))
+            mw = mean_pose([(self._wcs(x), self.t[x]) for x in near], tg, tuple(self._rec(g)["shape"]), self.tol)
             self._means[key] = None if mw is None else (mw, tg)
             if mw is None:
                 self._refused.add(g)
@@ -393,6 +444,12 @@ class Plan:
         return prev if prev is not None else nxt
 
 
+def setup_boundaries(res):
+    """Pairs (last frame, first frame) where the setup changes, in time order. -> list"""
+    seq = sorted((d["time"], f) for f, d in res.items() if d.get("setup") is not None and d.get("time"))
+    return [(a, b) for (_ta, a), (_tb, b) in zip(seq, seq[1:]) if res[a]["setup"] != res[b]["setup"]]
+
+
 def run_plan(solver, sources, times, patterns=None, mode="anchors", out_path=None, log=print, progress=None):
     """Plan over all frames. -> {frame: dict(time, solved, wcs, from, setup)}; written to out_path (JSON)."""
     pl = Plan(solver, sources, times, patterns, log, progress)
@@ -408,11 +465,116 @@ def run_plan(solver, sources, times, patterns=None, mode="anchors", out_path=Non
     log(f"Plate-Solve-Plan: {ns} gelöst, {nd} über die Zeit abgeleitet, {nn} ohne Lösung, "
         f"{setups} Aufstellung(en), {pl.solves} Lösungsversuche"
         + (f", {len(pl.cands)} Sternmuster-Sprünge" if pl.has_patterns else ""))
+    if pl.clouded:
+        log(f"  {len(pl.clouded)} Bilder bewölkt (unter {CLEAR_SOLVE_MIN:.0%} klarer Himmel) – nicht gelöst")
     for a, b in pl.cands:
         log(f"  Sternmuster springt zwischen Bild {a + 1} und {b + 1}")
+    for a, b in setup_boundaries(res):
+        log(f"  Aufstellung wechselt zwischen Bild {a + 1} ({res[a]['time'][11:19]}) und {b + 1} ({res[b]['time'][11:19]})")
     if out_path:
         tmp = out_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({str(f): d for f, d in res.items()}, fh)
         os.replace(tmp, out_path)
     return res
+
+
+# ----------------------------------------------------------------------------- offline re-plan (ssss-setup-tolerance)
+
+class CacheSolver:
+    """Answers from a stored wcs.json only (read-only); every other frame counts as unsolvable (design D4)."""
+
+    def __init__(self, cache_path):
+        try:
+            with open(cache_path, encoding="utf-8") as fh:
+                raw = json.load(fh)
+        except (OSError, ValueError):
+            raw = {}
+        self.cache = {os.path.normcase(os.path.abspath(k)): v for k, v in raw.items()}
+
+    def _cached(self, src):
+        d = self.cache.get(os.path.normcase(os.path.abspath(src)))
+        return d if d else dict(solved=False, wcs=None)
+
+    def solve(self, sources):
+        return {f: self._cached(s) for f, s in sources.items()}
+
+
+def replan(input_folder, mode=None, log=None):
+    """
+    Plan of a project recomputed from its stored solutions, without Siril; nothing is written.
+    -> dict(result, tol, pairs, boundaries, solved, derived, without, confirmed_without, mode, lines)
+    """
+    from ssss import project as P
+    pfile = P.find(input_folder)
+    if pfile is None:
+        raise RuntimeError(f"Kein SSSS-Projekt gefunden: {input_folder}")
+    proj = P.load(pfile)
+    out_dir = os.path.dirname(pfile)
+    frames = list(proj.get("frames") or [])
+    srcs = {i: f for i, f in enumerate(frames)}
+    pats = {}
+    try:
+        with open(os.path.join(out_dir, "work", "state.json"), encoding="utf-8") as fh:
+            for v in json.load(fh).get("batches", {}).values():
+                for k, pat in (v.get("patterns") or {}).items():
+                    pats[int(k)] = pat
+    except (OSError, ValueError):
+        pass
+    mode = mode or (proj.get("master") or {}).get("plan") or "anchors"
+    if mode not in ("anchors", "all"):
+        mode = "anchors"
+    lines = []
+    sink = log or lines.append
+    sv = CacheSolver(os.path.join(out_dir, "sky", "wcs.json"))
+    times = frame_times(srcs, pats)
+    pl = Plan(sv, srcs, times, pats, sink)
+    pl.run_all() if mode == "all" else pl.run_anchors()
+    res = pl.result()
+    conf = sorted({t["frame"] for t in proj.get("trails", []) if (t.get("extra") or {}).get("confirmed")})
+    return dict(result=res, tol=pl.tol, pairs=pl.tol_pairs, boundaries=setup_boundaries(res), mode=mode,
+                solved=sum(1 for d in res.values() if d["solved"]),
+                derived=sum(1 for d in res.values() if not d["solved"] and d["wcs"]),
+                without=sum(1 for d in res.values() if not d["wcs"]),
+                setups=len({d["setup"] for d in res.values() if d["setup"] is not None}),
+                clouded=len(pl.clouded),
+                confirmed_without=[(f, os.path.basename(srcs[f])) for f in conf if f in res and not res[f]["wcs"]],
+                lines=lines)
+
+
+def replan_lines(r):
+    """German report of replan(). -> list[str]"""
+    L = [f"Plan neu berechnet aus gespeicherten Lösungen (Modus {r['mode']}, ohne Siril, nichts gespeichert)"]
+    L += [ln for ln in r["lines"] if ln.startswith("Aufstellungs-Toleranz")]
+    L.append(f"{r['solved']} gelöst, {r['derived']} abgeleitet, {r['without']} ohne Lösung, {r['setups']} Aufstellung(en)")
+    if r.get("clouded"):
+        L.append(f"{r['clouded']} Bilder bewölkt (unter {CLEAR_SOLVE_MIN:.0%} klarer Himmel) – nicht gelöst")
+    res = r["result"]
+    for a, b in r["boundaries"][:20]:
+        L.append(f"  Aufstellung wechselt zwischen Bild {a + 1} ({res[a]['time'][11:19]}) und {b + 1} ({res[b]['time'][11:19]})")
+    if len(r["boundaries"]) > 20:
+        L.append(f"  … und {len(r['boundaries']) - 20} weitere Wechsel")
+    cw = r["confirmed_without"]
+    L.append(f"Bestätigte Meteore ohne Lösung: {len(cw)}" + (": " + ", ".join(n for _f, n in cw) if cw else ""))
+    return L
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m ssss.solve_plan")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("replan", help="Plan aus gespeicherten Lösungen neu berechnen (ohne Siril, schreibt nichts)")
+    a.add_argument("input")
+    a.add_argument("--mode", choices=("anchors", "all"))
+    args = ap.parse_args(argv)
+    try:
+        for ln in replan_lines(replan(args.input, args.mode)):
+            print(ln)
+    except RuntimeError as e:
+        print(f"Fehler: {e}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

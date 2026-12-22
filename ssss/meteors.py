@@ -608,6 +608,71 @@ def trail_measures(cube, t, fp=None):
                 contrast=con, side_sigma=side, bg_level=F.background_level(lum, t, noise))
 
 
+def radiant_geometry(t, w, radec):
+    """Great circle of trail t (frame WCS w) against the radiant radec = (RA, Dec) in degrees.
+    -> (distance of the great circle from the radiant in degrees, points away from the radiant) or None"""
+    try:
+        ra, dec = w.all_pix2world([t.x0, t.x1], [t.y0, t.y1], 0)
+    except Exception:  # noqa: BLE001
+        return None
+    rv = _unit(*radec)
+    a, b = _unit(ra[0], dec[0]), _unit(ra[1], dec[1])
+    n = np.cross(a, b)
+    nn = np.linalg.norm(n)
+    if nn < 1e-12 or not np.all(np.isfinite(n)):
+        return None
+    dist = abs(math.degrees(math.asin(np.clip((n / nn) @ rv, -1, 1))))
+    # trail must point away from the radiant (both ends on the same side, not 'through' the radiant)
+    da, db = (math.degrees(math.acos(np.clip(x @ rv, -1, 1))) for x in (a, b))
+    away = abs(da - db) > 0.5 * math.degrees(math.acos(np.clip(a @ b, -1, 1)))
+    return dist, away
+
+
+def on_radiant(t, p: Params, w):
+    """True if trail t (frame WCS w, None = unknown) belongs to the shower p.shower within p.radiant_tol."""
+    if w is None or p.shower not in SHOWERS:
+        return False
+    g = radiant_geometry(t, w, SHOWERS[p.shower])
+    return g is not None and g[0] <= p.radiant_tol and g[1]
+
+
+def filter_shower(trails, p: Params, wcs_of):
+    """Selected trails split for the shower filter of the master (change ssss-workflow-steps).
+    wcs_of: frame -> WCS or None. -> (shower trails, off-radiant trails, trails without WCS)"""
+    keep, off, nowcs = [], [], []
+    for t in trails:
+        if not t.selected:
+            continue
+        w = wcs_of(t.frame)
+        if w is None:
+            nowcs.append(t)
+        elif on_radiant(t, p, w):
+            keep.append(t)
+        else:
+            off.append(t)
+    return keep, off, nowcs
+
+
+def master_suffix(shower):
+    """File-safe shower name for the file name of a filtered master: 'Tauriden (Süd)' -> 'Tauriden_Sued'."""
+    import re
+    s = shower.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("Ä", "Ae").replace(
+        "Ö", "Oe").replace("Ü", "Ue").replace("ß", "ss")
+    return re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9-]", "_", s)).strip("_")
+
+
+def master_stem(user, run_name, mode, shower="", filt=False):
+    """File stem of a meteor master (change ssss-workflow-steps): the cleaned name the user gave, or the
+    automatic <run>_meteor_master_<mode>[_<shower>]. -> stem without extension"""
+    import re
+    u = (user or "").strip()
+    u = re.sub(r"\.(fits?|fts|tiff?)$", "", u, flags=re.I)
+    u = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", u).rstrip(" .")
+    if u:
+        return u
+    return f"{run_name}_meteor_master_{mode}" + (("_" + master_suffix(shower)) if filt and shower else "")
+
+
 def assign_radiant(trails, p: Params, wcs, set_class=True, classes=("meteor", "unsicher")):
     """
     Radiant distance and shower per trail. wcs: one WCS for all frames, or per frame (dict frame -> WCS,
@@ -616,8 +681,7 @@ def assign_radiant(trails, p: Params, wcs, set_class=True, classes=("meteor", "u
     if wcs is not None and p.shower in SHOWERS:
         wcs_of = wcs.get if isinstance(wcs, dict) else (wcs if callable(wcs) and not hasattr(wcs, "all_pix2world")
                                                         else (lambda _f: wcs))
-        rra, rdec = SHOWERS[p.shower]
-        rv = _unit(rra, rdec)
+        radec = SHOWERS[p.shower]
         for t in trails:
             if t.cls not in classes:
                 continue
@@ -625,25 +689,19 @@ def assign_radiant(trails, p: Params, wcs, set_class=True, classes=("meteor", "u
             w = wcs_of(t.frame)
             if w is None:
                 continue
-            try:
-                ra, dec = w.all_pix2world([t.x0, t.x1], [t.y0, t.y1], 0)
-            except Exception:  # noqa: BLE001
+            g = radiant_geometry(t, w, radec)
+            if g is None:
                 continue
-            a, b = _unit(ra[0], dec[0]), _unit(ra[1], dec[1])
-            n = np.cross(a, b)
-            nn = np.linalg.norm(n)
-            if nn < 1e-12:
-                continue
-            dist = abs(math.degrees(math.asin(np.clip((n / nn) @ rv, -1, 1))))
+            dist, away = g
             t.radiant_dist = dist
-            # trail must point away from the radiant (both ends on the same side, not 'through' the radiant)
-            da, db = (math.degrees(math.acos(np.clip(x @ rv, -1, 1))) for x in (a, b))
-            if dist <= p.radiant_tol and abs(da - db) > 0.5 * math.degrees(math.acos(np.clip(a @ b, -1, 1))):
+            if dist <= p.radiant_tol and away:
                 t.shower = p.shower
                 if may_set_cls:
                     t.cls = "meteor"
             elif t.cls == "meteor":
                 t.shower = "sporadisch"
+            elif t.shower == p.shower:          # stale membership from an earlier run with other settings
+                t.shower = ""
     return trails
 
 
@@ -873,8 +931,14 @@ def star_pattern(lum, time=""):
     except Exception:  # noqa: BLE001 – no stars measurable (cloud, foreground)
         x = y = fl = np.zeros(0)
     o = np.argsort(fl)[::-1][:PATTERN_STARS]
+    from ssss.clear_sky import measure as clear_measure
+    try:
+        cs = clear_measure(small)                  # change ssss-clear-sky
+    except Exception:  # noqa: BLE001 – never let the measurement break detection
+        cs = {}
     return dict(time=time, n=int(len(x)), x=[round(float(v) * b + (b - 1) / 2, 1) for v in x[o]],
-                y=[round(float(v) * b + (b - 1) / 2, 1) for v in y[o]])
+                y=[round(float(v) * b + (b - 1) / 2, 1) for v in y[o]],
+                **{k: cs[k] for k in ("clear", "tiles") if k in cs})
 
 
 def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_dir=None, log=print, patterns=None):
@@ -924,6 +988,8 @@ def detect_one(f, frame, name, ctx: Context, sky=None, crop_dir=None, preview_di
                     t.extra["star_share"] = ss
         except (ValueError, IndexError):          # degenerate crop: rules for missing measures are skipped
             pass
+        if patterns is not None and (patterns.get(frame) or {}).get("clear") is not None:
+            t.extra["clear"] = patterns[frame]["clear"]          # change ssss-clear-sky
         if crop_dir:
             t.extra["crop"] = save_trail_crop(t, data, ctx.ref, crop_dir, f"crop_f{frame:05d}_{j:03d}.fit",
                                               cube=(cube, cx0, cy0))
@@ -1307,7 +1373,7 @@ def save_csv(path, trails):
 
 
 CSV_MEASURES = ("static_frames", "contrast", "frame_level", "neg_ratio", "red_share", "peaks", "fill",
-                "star_share")
+                "star_share", "clear")
 
 
 def _csv_val(v):

@@ -242,7 +242,10 @@ def test_noisy_solves_stay_one_setup_and_mean_is_better():
     single = [_err_deg(S.wcs_from_header_text(sv.cache[night.sources()[f]]["wcs"]), night.truth(f))
               for f in res if res[f]["solved"]]
     mean = [_err_deg(S.wcs_from_header_text(res[f]["wcs"]), night.truth(f)) for f in res]
-    assert max(mean) < 0.6 * max(single)
+    # measured tolerance (ssss-setup-tolerance): the roll noise no longer triggers extra binary-search solves,
+    # so fewer solutions are averaged; the mean pose still beats the single solves on average and at worst
+    assert sum(mean) / len(mean) < 0.8 * sum(single) / len(single)
+    assert max(mean) < max(single)
 
 
 def test_mean_pose_refuses_other_geometry():
@@ -293,3 +296,91 @@ def test_creeping_mount_uses_local_mean():
     mean = [_err_deg(S.wcs_from_header_text(res[f]["wcs"]), night.truth(f)) for f in res]
     assert max(mean) < 0.8 * max(single)
     assert np.median(mean) < 0.7 * np.median(single)
+
+
+# ----------------------------------------------------------------------------- measured tolerance (ssss-setup-tolerance)
+def test_measure_tolerance():
+    noisy = [(0.10, 0.18)] * 10
+    c, r = SP.measure_tolerance(noisy)
+    assert math.isclose(c, min(SP.TOL_MAX[0], SP.TOL_FACTOR_CENTRE * 0.10))
+    assert math.isclose(r, min(SP.TOL_MAX[1], SP.TOL_FACTOR_ROLL * 0.18))
+    assert SP.measure_tolerance([(0.005, 0.01)] * 10) == (SP.CENTRE_TOL, SP.ROLL_TOL)     # floor
+    assert SP.measure_tolerance([(1.0, 1.0)] * 3) == (SP.CENTRE_TOL, SP.ROLL_TOL)         # too few pairs
+    assert SP.measure_tolerance(noisy + [(5.0, 19.0)]) == (c, r)                          # a move is an outlier
+    # 2026-12-13 Z7II: 6 pairs, two of them real moves (24° / 10°) -> moves left out, then the ceiling
+    night13 = [(24.6, 30.5), (0.086, 0.063), (0.258, 0.385), (0.421, 1.161), (10.1, 1.47), (0.195, 0.049)]
+    assert SP.measure_tolerance(night13) == SP.TOL_MAX
+    assert SP.measure_tolerance([(24.6, 30.5), (10.1, 1.47), (0.1, 0.1), (0.1, 0.1)]) == (SP.CENTRE_TOL, SP.ROLL_TOL)
+
+
+class FisheyeNoiseSolver(FakeSolver):
+    """Noise like the Z 7II fisheye crop solves of 2026-12-14: centre up to ±0.2°, roll up to ±0.4°."""
+
+    def solve(self, sources):
+        out = super().solve(sources)
+        rng = np.random.default_rng(len(self.order) + 7)
+        for f, src in sources.items():
+            if self.cache[src]["solved"]:
+                w = _rotated(self.night.truth(f), rng.uniform(-0.4, 0.4), rng.uniform(-0.2, 0.2))
+                self.cache[src]["wcs"] = S.wcs_to_text(w)
+        return out
+
+
+def test_fisheye_noise_one_setup_and_real_move_found():
+    night = Night(n=400, dt=20.0)
+    logs = []
+    res = SP.run_plan(FisheyeNoiseSolver(night), night.sources(), night.times(), None, "anchors", None, logs.append)
+    assert {d["setup"] for d in res.values()} == {0} and all(d["wcs"] for d in res.values())
+    assert any(ln.startswith("Aufstellungs-Toleranz: Mitte") for ln in logs)
+    moved = Night(n=400, dt=20.0, changes=(233,))                  # about 4° and 23° roll, like 00:33
+    logs = []
+    res = SP.run_plan(FisheyeNoiseSolver(moved), moved.sources(), moved.times(), None, "anchors", None, logs.append)
+    assert res[232]["setup"] != res[233]["setup"]
+    assert SP.setup_boundaries(res) == [(232, 233)]
+    assert any("Aufstellung wechselt zwischen Bild 233" in ln for ln in logs)
+
+
+def test_replan_from_cache_writes_nothing(tmp_path, monkeypatch):
+    import json
+    night = Night(n=120, changes=(60,))
+    inp = tmp_path / "night"
+    sky = inp / "meteors" / "sky"
+    sky.mkdir(parents=True)
+    srcs = {f: str(inp / s) for f, s in night.sources().items()}
+    cache = {os.path.abspath(p).upper(): dict(solved=True, wcs=S.wcs_to_text(night.truth(f)), shape=list(SHAPE),
+                                             stars=100, time=night.time(f).isoformat())
+             for f, p in srcs.items()}
+    (sky / "wcs.json").write_text(json.dumps(cache), encoding="utf-8")
+    proj = dict(version=1, input=dict(folder=str(inp)), frames=[srcs[f] for f in range(night.n)],
+                trails=[dict(frame=5, extra=dict(confirmed=True))])
+    pfile = inp / "meteors" / "ssss_project.json"
+    pfile.write_text(json.dumps(proj), encoding="utf-8")
+    monkeypatch.setattr(SP, "frame_times", lambda s, p=None: night.times())
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in inp.rglob("*") if p.is_file()}
+    r = SP.replan(str(inp))
+    after = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in inp.rglob("*") if p.is_file()}
+    assert before == after
+    assert r["setups"] == 2 and r["confirmed_without"] == [] and r["without"] == 0
+    assert len(r["boundaries"]) == 1 and r["boundaries"][0][1] == 60
+    assert any("Aufstellung" in ln for ln in SP.replan_lines(r))
+
+
+def test_clouded_frames_never_reach_the_solver():
+    night = Night(n=200)
+    pats = {f: dict(time=night.time(f).isoformat(), n=100, x=[], y=[], clear=(0.05 if f < 150 else 0.8))
+            for f in range(night.n)}
+    sv = FakeSolver(night)
+    logs = []
+    SP.run_plan(sv, night.sources(), night.times(), pats, "anchors", None, logs.append)
+    assert sv.order and all(f >= 150 for f in sv.order)
+    assert any("150 Bilder bewölkt" in ln for ln in logs)
+
+
+def test_without_clear_share_plan_unchanged():
+    night = Night(n=200)
+    base = {f: dict(time=night.time(f).isoformat(), n=100, x=[], y=[]) for f in range(night.n)}
+    a, b = FakeSolver(night), FakeSolver(night)
+    SP.run_plan(a, night.sources(), night.times(), base, "anchors", None, lambda m: None)
+    SP.run_plan(b, night.sources(), night.times(), {f: dict(p, clear=0.9) for f, p in base.items()}, "anchors",
+                None, lambda m: None)
+    assert a.order == b.order
