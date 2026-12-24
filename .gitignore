@@ -1,7 +1,7 @@
 /tests/testdata/
 __pycache__/
 *.pyc
-.claude/settings.local.json
+/.claude/
 
 # Image data: never commit test frames or results (keeps .git small)
 *.fit
@@ -24,3 +24,4 @@ __pycache__/
 *.tiff
 **/_katalog/hipparcos_i239_j2000_v1.npy
 .pytest_cache/
+/.agents/
