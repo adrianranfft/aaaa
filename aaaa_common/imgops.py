@@ -38,11 +38,13 @@ def write_fits(path, data, header=None):
     fits.PrimaryHDU(np.asarray(data, np.float32), header).writeto(path, overwrite=True)
 
 
-def write_tiff(path, data, depth=16):
+def write_tiff(path, data, depth=16, alpha=None):
     """
     Write image data in FITS order ((C,) H, W; row 0 at the bottom) as TIFF, top row first like Siril shows it.
     depth 16: unsigned 16 bit, values in 0–1 scaled by 65535 (data with a maximum above 1.5 taken as already
     0–65535), clipped; depth 32: 32-bit float unchanged. One channel -> greyscale, three -> RGB.
+    alpha: optional mask (H, W) in FITS order (bool or 0–1) written as unassociated alpha channel
+    (change ssss-sky-fill): 0/65535 at 16 bit, 0.0/1.0 at 32 bit.
     """
     import tifffile
     d = as_cube(np.asarray(data, np.float32))
@@ -53,12 +55,21 @@ def write_tiff(path, data, depth=16):
         img = img[:, :, :3]
     if int(depth) == 32:
         out = img.astype(np.float32)
+        amax = 1.0
     else:
         finite = img[np.isfinite(img)]
         top = float(finite.max()) if finite.size else 0.0
         scale = 1.0 if top > 1.5 else 65535.0
         out = np.clip(np.nan_to_num(img) * scale, 0, 65535).round().astype(np.uint16)
-    tifffile.imwrite(path, out, photometric="rgb" if out.ndim == 3 else "minisblack")
+        amax = 65535
+    rgb = out.ndim == 3
+    kw = {}
+    if alpha is not None:
+        a = np.flip(np.clip(np.asarray(alpha, np.float32), 0, 1), axis=0)
+        a = (a * amax).round().astype(out.dtype) if out.dtype == np.uint16 else a.astype(out.dtype)
+        out = np.dstack([out if rgb else out[:, :, None], a])
+        kw["extrasamples"] = ("unassalpha",)
+    tifffile.imwrite(path, out, photometric="rgb" if rgb else "minisblack", **kw)
     return path
 
 

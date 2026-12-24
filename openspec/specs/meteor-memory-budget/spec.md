@@ -1,7 +1,7 @@
 # meteor-memory-budget Specification
 
 ## Purpose
-TBD - created by archiving change ssss-memory-budget. Update Purpose after archive.
+Keeps SSSS within a user-set share of the free memory: concurrency per phase follows the free memory, frames and the batch context are memory-mapped read-only, detection avoids full-size temporaries, and each batch logs its memory use. Created by archiving the change `ssss-memory-budget`.
 ## Requirements
 ### Requirement: Memory budget setting
 SSSS SHALL offer a setting "RAM-Anteil (%)" (English: "RAM share (%)") with a default of 55 and a range of 10 to 90. It SHALL be the share of the currently free physical memory that SSSS may plan to use for parallel work. The value SHALL be stored in the SSSS project and restored when the project is opened. It SHALL NOT be part of the run fingerprint, because it does not change results.
@@ -57,4 +57,3 @@ After each batch SSSS SHALL log the lowest free memory measured during the batch
 #### Scenario: Report after a batch
 - **WHEN** a batch finishes
 - **THEN** the log contains a line starting with "Speicher:" with the lowest free memory of the batch
-

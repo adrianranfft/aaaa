@@ -129,6 +129,8 @@ def test_project_roundtrip_validate_and_dryrun(tmp_path):
     assert any(c.startswith("platesolve") for c in h)
     assert any(c.startswith("subsky 1 ") for c in h)
     assert any(c.startswith("spcc") for c in h)
+    assert "autostretch" not in h
+    assert any(cmd.startswith("savetif ") and "_stretch" in cmd for cmd in h)
     assert any(c.startswith("starnet -stretch") for c in h)
     assert pr2.step_state(p, "stars") == "done"
     # foreground takes the color from the sky panel
@@ -231,3 +233,86 @@ def test_commands():
     assert C.to_text(C.stack("r", "out", best_pct=90)).endswith("-filter-wfwhm=90% -32b -out=out")
     assert C.to_text(C.platesolve_blind(order=2)) == \
         "platesolve -force -localasnet -blindpos -blindres -order=2 -nocrop"
+
+
+def test_restart_releases_siril_directory_before_cleanup(tmp_path, monkeypatch):
+    import pytest
+    import shutil
+
+    project = Project(root=str(tmp_path / "project with spaces"))
+    panel = project.add_panel("Sky")
+    runner = DryRunner(log=lambda *_: None)
+    pipe = PanelPipeline(runner, project)
+    old = project.step_dir(panel, "calibrate")
+    os.makedirs(old)
+    runner.run(C.cd(old))
+    remove = shutil.rmtree
+
+    def checked_remove(path):
+        assert os.path.samefile(runner.cwd, project.root)
+        remove(path)
+
+    monkeypatch.setattr(shutil, "rmtree", checked_remove)
+    pipe._start(panel, "convert")
+    assert not os.path.exists(old)
+
+    os.makedirs(old)
+    project.mark_done(panel, "calibrate", {})
+    project.settings.auto_delete["calibrate"] = True
+    runner.run(C.cd(old))
+    pipe._auto_delete(panel, "calibrate")
+    assert project.step_state(panel, "calibrate") == "deleted"
+
+    def reject_cd(args):
+        assert args == C.cd(project.root)
+        raise RuntimeError("cd failed")
+
+    monkeypatch.setattr(runner, "run", reject_cd)
+    with pytest.raises(RuntimeError, match="cd failed"):
+        pipe._start(panel, "convert")
+    assert project.step_state(panel, "calibrate") == "deleted"
+
+
+def test_windows_locked_step_directory(tmp_path):
+    import pytest
+    if sys.platform != "win32":
+        pytest.skip("Windows sharing modes")
+    import ctypes
+    from ctypes import wintypes
+
+    project = Project(root=str(tmp_path))
+    panel = project.add_panel("Sky")
+    directory = project.step_dir(panel, "calibrate")
+    os.makedirs(directory)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = kernel.CreateFileW
+    create.restype = wintypes.HANDLE
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    # Share read and write, deny deletion. OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS.
+    handle = create(directory, 0x80000000, 3, None, 3, 0x02000000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        with pytest.raises(PermissionError) as error:
+            os.rmdir(directory)
+        assert error.value.winerror == 32
+        project.mark_done(panel, "calibrate")
+        project.invalidate_from(panel, "convert")
+        assert os.listdir(directory) == []
+        assert project.step_state(panel, "calibrate") == "open"
+        project.mark_done(panel, "calibrate")
+        project.delete_intermediate(panel, "calibrate")
+        assert project.step_state(panel, "calibrate") == "deleted"
+        with open(os.path.join(directory, "locked.fit"), "wb"):
+            with pytest.raises(PermissionError):
+                project.invalidate_from(panel, "convert")
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def test_stack_output_path_with_spaces():
+    for build in (C.stack, C.stack_master):
+        assert build("seq", r"F:\2026-12 Geminids\P02_stack")[-1] == '"-out=F:/2026-12 Geminids/P02_stack"'
+        assert build("seq", "result")[-1] == "-out=result"

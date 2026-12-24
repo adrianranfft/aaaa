@@ -115,30 +115,78 @@ def save_catalog_csv(path, ra, dec, mag):
             wr.writerow([f"{a:.7f}", f"{b:.7f}", f"{c:.2f}"])
 
 
-def query_hipparcos(ra_c, dec_c, radius_deg, maglim=7.5, cache_dir=None):
-    """Hipparcos (VizieR I/239) in a cone; the result is optionally cached as CSV."""
-    key = f"hip_{ra_c:.1f}_{dec_c:.1f}_{radius_deg:.0f}_{maglim:.1f}.csv"
-    if cache_dir:
-        p = os.path.join(cache_dir, key)
-        if os.path.exists(p):
-            return load_catalog_csv(p)
-    import astropy.units as u
-    from astropy.coordinates import SkyCoord
+_HIP_ROWS = 118218  # ESA 1997, VizieR I/239/hip_main
+_HIP_FILE = "hipparcos_i239_j2000_v1.npy"
+
+
+def _validate_hipparcos(data):
+    if (data.shape != (3, _HIP_ROWS) or data.dtype != np.float64
+            or not np.isfinite(data).all(axis=0).any()):
+        raise ValueError("Invalid or incomplete Hipparcos catalogue")
+    return data
+
+
+def _download_hipparcos():
     from astroquery.vizier import Vizier
-    v = Vizier(columns=["_RAJ2000", "_DEJ2000", "Vmag"],
-               column_filters={"Vmag": f"<{maglim}"}, row_limit=-1)
-    res = v.query_region(SkyCoord(ra_c * u.deg, dec_c * u.deg),
-                         radius=min(radius_deg, 180.0) * u.deg, catalog="I/239/hip_main")
-    if len(res) == 0:
-        return np.zeros(0), np.zeros(0), np.zeros(0)
-    t = res[0]
-    mag = np.asarray(t["Vmag"], float)
-    ok = np.isfinite(mag)
-    out = (np.asarray(t["_RAJ2000"], float)[ok], np.asarray(t["_DEJ2000"], float)[ok], mag[ok])
-    if cache_dir:
-        os.makedirs(cache_dir, exist_ok=True)
-        save_catalog_csv(os.path.join(cache_dir, key), *out)
-    return out
+    from requests.exceptions import ConnectionError, HTTPError, Timeout
+
+    columns = ["_RAJ2000", "_DEJ2000", "Vmag"]
+
+    def fetch(**server):
+        client = Vizier(columns=columns, row_limit=-1, **server)
+        tables = client.get_catalogs("I/239/hip_main")
+        if not tables:
+            raise ValueError("Empty Hipparcos catalogue")
+        return _validate_hipparcos(np.stack([
+            np.ma.asarray(tables[0][name], dtype=float).filled(np.nan)
+            for name in columns
+        ]))
+
+    try:
+        return fetch()
+    except (HTTPError, ConnectionError, Timeout, ValueError, KeyError):
+        return fetch(vizier_server="vizier.cfa.harvard.edu")
+
+
+def _local_hipparcos(directory):
+    import tempfile
+
+    path = os.path.join(directory, _HIP_FILE)
+    try:
+        return _validate_hipparcos(np.load(path, allow_pickle=False))
+    except (OSError, EOFError, ValueError):
+        pass
+
+    data = _download_hipparcos()
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
+        name = tmp.name
+    try:
+        with open(name, "wb") as stream:
+            np.save(stream, data, allow_pickle=False)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+    return data
+
+
+def query_hipparcos(ra_c, dec_c, radius_deg, maglim=7.5, cache_dir=None):
+    """Select a J2000 cone from the full Hipparcos catalogue."""
+    from astropy.coordinates import angular_separation
+
+    try:
+        data = _local_hipparcos(cache_dir) if cache_dir else _download_hipparcos()
+    except (OSError, ImportError, ValueError, KeyError):
+        key = f"hip_{ra_c:.1f}_{dec_c:.1f}_{radius_deg:.0f}_{maglim:.1f}.csv"
+        if cache_dir and os.path.isfile(os.path.join(cache_dir, key)):
+            return load_catalog_csv(os.path.join(cache_dir, key))
+        raise
+
+    ra, dec, mag = data[:, np.isfinite(data).all(axis=0) & (data[2] < maglim)]
+    distance = angular_separation(*np.deg2rad([ra_c, dec_c]), np.deg2rad(ra), np.deg2rad(dec))
+    inside = distance <= np.deg2rad(min(radius_deg, 180.0))
+    return ra[inside], dec[inside], mag[inside]
 
 
 # =============================================================================

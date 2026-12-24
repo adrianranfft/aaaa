@@ -450,13 +450,18 @@ def setup_boundaries(res):
     return [(a, b) for (_ta, a), (_tb, b) in zip(seq, seq[1:]) if res[a]["setup"] != res[b]["setup"]]
 
 
-def run_plan(solver, sources, times, patterns=None, mode="anchors", out_path=None, log=print, progress=None):
+def run_plan(solver, sources, times, patterns=None, mode="anchors", out_path=None, log=print, progress=None, candidates=()):
     """Plan over all frames. -> {frame: dict(time, solved, wcs, from, setup)}; written to out_path (JSON)."""
     pl = Plan(solver, sources, times, patterns, log, progress)
     if mode == "all":
         pl.run_all()
     else:
         pl.run_anchors()
+        # Include directly solved candidate frames between anchors without another solve.
+        for f in set(candidates).intersection(sources) - pl.tried:
+            record = solver._cached(sources[f])
+            if record and record.get("solved") and record.get("wcs"):
+                pl.tried.add(f)
     res = pl.result()
     ns = sum(1 for d in res.values() if d["solved"])
     nd = sum(1 for d in res.values() if not d["solved"] and d["wcs"])

@@ -602,26 +602,13 @@ def save_preview(path, A, B, pts, height=900):
     out.save(path)
 
 
-def run(pto_path, fits_dir=None, out_path=None, p=None, log=None):
-    p = dict(DEFAULTS, **(p or {}))
-    log = log or Logger()
-    pto_path = os.path.abspath(pto_path)
-    fits_dir = fits_dir or os.path.dirname(pto_path)
-    stem_pto = os.path.splitext(pto_path)[0]
-    out_path = out_path or f"{stem_pto}_wcs.pto"
-    if os.path.abspath(out_path) == pto_path:
-        raise RuntimeError("Ausgabe darf nicht die Original-.pto sein.")
-    limits = parse_sky_limits(p["sky_limits"])
-
-    log(f"wcs2pto {VERSION}: {os.path.basename(pto_path)}, FITS aus {fits_dir}")
-    lines, images = parse_pto(pto_path)
-    log(f"{len(images)} Bilder in der .pto")
-
+def match_images(images, fits_dir, p, log, prev_dir, limits):
+    """Match ordered image descriptors, preserving indices and TIFF coordinates."""
     panels = []
     for k, img in enumerate(images):
         log.progress(f"wcs2pto: Panel {k + 1}/{len(images)}", 0.05 + 0.45 * k / len(images))
         stem = os.path.splitext(img["name"])[0]
-        fp = find_fits(stem, fits_dir)
+        fp = img["fits"] if "fits" in img else find_fits(stem, fits_dir)
         log(f"[{img['idx']}] {img['name']}  ->  {os.path.basename(fp) if fp else 'KEIN FITS'}")
         if not fp:
             panels.append(None)
@@ -661,7 +648,6 @@ def run(pto_path, fits_dir=None, out_path=None, p=None, log=None):
                            stars=st, ra=ra, dec=dec, uvec=uvec, center=c, radius=rad,
                            sky=sky, flip=flip, ra_all=ra_all))
 
-    prev_dir = f"{stem_pto}_wcs_preview"
     cps, summary = [], []
     pairs = [(a, b) for a in range(len(panels)) for b in range(a + 1, len(panels))]
     for n, (a, b) in enumerate(pairs):
@@ -700,6 +686,25 @@ def run(pto_path, fits_dir=None, out_path=None, p=None, log=None):
     if not cps:
         raise RuntimeError("Keine Kontrollpunkte gefunden – Solving, Überlappung und "
                            "Parameter prüfen.")
+    return cps, summary
+
+
+def run(pto_path, fits_dir=None, out_path=None, p=None, log=None):
+    p = dict(DEFAULTS, **(p or {}))
+    log = log or Logger()
+    pto_path = os.path.abspath(pto_path)
+    fits_dir = fits_dir or os.path.dirname(pto_path)
+    stem_pto = os.path.splitext(pto_path)[0]
+    out_path = out_path or f"{stem_pto}_wcs.pto"
+    if os.path.abspath(out_path) == pto_path:
+        raise RuntimeError("Ausgabe darf nicht die Original-.pto sein.")
+    limits = parse_sky_limits(p["sky_limits"])
+
+    log(f"wcs2pto {VERSION}: {os.path.basename(pto_path)}, FITS aus {fits_dir}")
+    lines, images = parse_pto(pto_path)
+    log(f"{len(images)} Bilder in der .pto")
+
+    cps, summary = match_images(images, fits_dir, p, log, f"{stem_pto}_wcs_preview", limits)
     write_pto(lines, cps, out_path, p["replace"])
     connected = {i for c in cps for i in c[:2]}
     missing = [im["name"] for im in images if im["idx"] not in connected]
@@ -760,13 +765,15 @@ FIELDS = [
 
 
 def gui_main():
-    import tkinter as tk
-    from tkinter import ttk, filedialog, messagebox
-    try:
-        from ttkthemes import ThemedTk
-        root = ThemedTk()
-    except Exception:
-        root = tk.Tk()
+    from aaaa_common import desktop
+    desktop.launch()
+    if desktop.qt:
+        from aaaa_common import qt_controls as tk
+        from aaaa_common.qt_controls import ttk, filedialog, messagebox
+    else:
+        import tkinter as tk
+        from tkinter import ttk, filedialog, messagebox
+    root = tk.Tk()
     root.title(f"wcs2pto v{VERSION}")
     root.resizable(False, False)
 
@@ -896,7 +903,7 @@ def gui_main():
     ttk.Button(bf, text="Schließen", command=close).pack(side=tk.RIGHT, padx=4)
     btn = ttk.Button(bf, text="Kontrollpunkte erzeugen", command=do_run)
     btn.pack(side=tk.RIGHT, padx=4)
-    if siril is not None and tksiril is not None:
+    if not desktop.qt and siril is not None and tksiril is not None:
         try:
             tksiril.match_theme_to_siril(root, siril)
         except Exception:

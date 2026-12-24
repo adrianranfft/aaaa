@@ -41,3 +41,34 @@ def test_grouping_naming_and_apply(tmp_path):
     for p in panels:
         assert len(os.listdir(p.folders[0].path)) == len(lights[panels.index(p)].files)
         assert p.folders[0].calib == sets[0].id
+
+
+def test_numbered_panels_and_individual_overlays(tmp_path):
+    paths = ["Motiv 04 - Panel RGB 01/LIGHTS/a.NEF", "Panel RGB 02/b.NEF",
+             "Panel RGB 01 - Softstart/c.NEF", "Panel RGB 01 - Softstart/d.NEF",
+             "Panel 03 Softstar/e.NEF", "Meteors 2026/master.tif"]
+    groups = A.group_images([A.ImageInfo(str(tmp_path / path), "light") for path in paths])
+    assert sorted(g.name for g in groups if g.include) == ["RGB01", "RGB02"]
+    assert len(groups) == 6 and all(len(g.files) == 1 for g in groups)
+    overlays = [g for g in groups if g.overlay]
+    assert len(overlays) == 3 and not any(g.include for g in overlays)
+    for g in groups:
+        A.quick_solve(g, lambda _: (90, 0) if g.panel_label == "RGB01" else (359.8, 0))
+    overlays[0].center = (0.2, 0)
+    overlays[1].center = (20, 0)
+    A.quick_solve(overlays[2], lambda _: None)
+    A.match_overlays(groups)
+    assert [g.reference for g in overlays] == ["RGB02", "", ""]
+    next(g for g in groups if g.panel_label == "RGB01").center = (0.6, 0)
+    A.match_overlays(groups)
+    assert not overlays[0].reference
+    assert "?" in overlays[0].name
+
+
+def test_panel_keeps_exposure_splits_and_calibration(tmp_path):
+    images = [A.ImageInfo(str(tmp_path / "Panel_01" / f"{n}.NEF"), "light", exposure=n)
+              for n in (10, 20)]
+    images.append(A.ImageInfo(str(tmp_path / "Panel_01/darks/d.NEF"), "dark"))
+    groups = A.group_images(images)
+    assert [g.name for g in groups] == ["RGB01 1", "RGB01 2", "darks"]
+    assert A.group_images([A.ImageInfo("Meteors/master.tif", "light")])[0].include

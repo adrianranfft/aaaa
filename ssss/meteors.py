@@ -38,7 +38,7 @@ class Params:
     min_elong: float = 6.0      # length / width
     star_level: float = 8.0     # mask bright stars in the reference image (σ) – registration residues
     edge_margin: float = 0.02   # share of the image size that counts as border
-    radiant_tol: float = 8.0    # max. distance great circle–radiant (degrees)
+    radiant_tol: float = 5.0    # max. distance great circle–radiant (degrees)
     shower: str = "Geminiden"
     strip_rows: int = 256       # rows per strip for the median (memory)
     width_factor: float = 5.0  # max. trail width = 1 + width_factor × star FWHM
@@ -586,7 +586,7 @@ def classify(trails, shape, p: Params, wcs=None, border=0, fp=None):
                 t.note = (t.note + "; " if t.note else "") + "Blinklicht?"
             if red:
                 t.note = (t.note + "; " if t.note else "") + "rot – Flugzeug?"
-    assign_radiant(trails, p, wcs)
+    assign_radiant(trails, p, wcs, set_class=False)
     return trails
 
 
@@ -615,6 +615,47 @@ def radiant_geometry(t, w, radec):
         ra, dec = w.all_pix2world([t.x0, t.x1], [t.y0, t.y1], 0)
     except Exception:  # noqa: BLE001
         return None
+    return _endpoint_geometry(ra, dec, radec)
+
+
+def review_radiant(trails, p, enabled=False, wcs=None, *, info_only=False):
+    """Keep sky endpoints in project data so changing shower needs no solver."""
+    for t in trails:
+        x = t.extra
+        manual = x.get("manual_cls") or x.get("confirmed")
+        if not info_only and x.pop("radiant_demoted", False) and not manual:
+            t.cls = "meteor"
+            t.selected = bool(x.get("picked") or not x.get("rejected"))
+        w = wcs.get(t.frame) if isinstance(wcs, dict) else wcs
+        if w is not None and getattr(w, "has_celestial", True):
+            try:
+                coords = np.asarray(w.all_pix2world([t.x0, t.x1], [t.y0, t.y1], 0))
+                if coords.shape == (2, 2) and np.isfinite(coords).all():
+                    x["sky_endpoints"] = coords.tolist()
+            except Exception:
+                pass  # An invalid projection must not discard an earlier solution.
+        if "sky_endpoints" not in x:
+            continue
+        t.shower, t.radiant_dist = "", -1.0
+        if p.shower not in SHOWERS:
+            continue
+        g = _endpoint_geometry(*x["sky_endpoints"], SHOWERS[p.shower])
+        if g is None:
+            continue
+        t.radiant_dist, away = g
+        if away and t.radiant_dist <= p.radiant_tol:
+            t.shower = p.shower
+        else:
+            t.shower = "sporadisch" if t.cls == "meteor" else ""
+            if enabled and not info_only and t.cls == "meteor" and not manual:
+                if not t.selected:
+                    x["rejected"] = True
+                x["radiant_demoted"] = True
+                t.cls = "unsicher"
+                t.selected = bool(x.get("picked"))
+
+
+def _endpoint_geometry(ra, dec, radec):
     rv = _unit(*radec)
     a, b = _unit(ra[0], dec[0]), _unit(ra[1], dec[1])
     n = np.cross(a, b)
@@ -1116,7 +1157,7 @@ def trail_mask(t: Trail, shape, pad=None):
     return ndimage.binary_dilation(m, iterations=r)
 
 
-def build_master(files, trails, ref, out_path, header=None, log=print):
+def build_master(files, trails, ref, out_path, header=None, log=print, scales=None):
     """Combine selected trails from the difference images by maximum (registered form)."""
     sel = [t for t in trails if t.selected]
     ref3 = as_cube(ref)
@@ -1131,6 +1172,8 @@ def build_master(files, trails, ref, out_path, header=None, log=print):
         for t in ts:
             m |= trail_mask(t, ref3.shape[1:])
         resid = np.where(m[None], np.clip(resid, 0, None), 0)
+        if scales:
+            resid *= scales.get(k, 1.)
         np.maximum(master, resid, out=master)
     write_fits(out_path, master if ref.ndim == 3 else master[0], header)
     log(f"Meteor-Master: {len(sel)} Spuren aus {len(by_frame)} Bildern -> {out_path}")
@@ -1184,7 +1227,7 @@ def _load_crop(t: Trail, crop_dir=None):
     return as_cube(data), int(h["XOFF"]), int(h["YOFF"]), (int(h.get("FULLC", 1)), int(h["FULLH"]), int(h["FULLW"]))
 
 
-def build_master_from_crops(trails, out_path, header=None, crop_dir=None, log=print):
+def build_master_from_crops(trails, out_path, header=None, crop_dir=None, log=print, scales=None):
     """Like build_master, but from the stored difference crops (no frames needed)."""
     sel = [t for t in trails if t.selected and t.extra.get("crop")]
     master = None
@@ -1195,6 +1238,8 @@ def build_master_from_crops(trails, out_path, header=None, crop_dir=None, log=pr
         h, w = crop.shape[1:]
         m = trail_mask(_shifted(t, x0, y0), (h, w))
         part = np.where(m[None], np.clip(crop, 0, None), 0)
+        if scales:
+            part *= scales.get(t.frame, 1.)
         np.maximum(master[:, y0:y0 + h, x0:x0 + w], part, out=master[:, y0:y0 + h, x0:x0 + w])
     if master is None:
         raise RuntimeError("Keine ausgewählten Spuren mit Ausschnitt")

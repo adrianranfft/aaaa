@@ -384,3 +384,12 @@ def test_without_clear_share_plan_unchanged():
     SP.run_plan(b, night.sources(), night.times(), {f: dict(p, clear=0.9) for f, p in base.items()}, "anchors",
                 None, lambda m: None)
     assert a.order == b.order
+
+
+def test_anchor_plan_includes_early_candidate_solution():
+    night = Night(n=40)
+    sv = FakeSolver(night)
+    sv.solve({12: night.sources()[12]})
+    res = SP.run_plan(sv, night.sources(), night.times(), candidates=[12], log=quiet)
+    assert res[12]["solved"] and sv.order.count(12) == 1
+    _check(res, night, [12])

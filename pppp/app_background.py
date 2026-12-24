@@ -8,9 +8,16 @@ from __future__ import annotations
 
 import os
 import tempfile
-import tkinter as tk
+from aaaa_common import desktop
+if desktop.qt:
+    from aaaa_common import qt_controls as tk
+else:
+    import tkinter as tk
 from dataclasses import asdict
-from tkinter import ttk, filedialog, messagebox, simpledialog
+if desktop.qt:
+    from aaaa_common.qt_controls import ttk, filedialog, messagebox, simpledialog
+else:
+    from tkinter import ttk, filedialog, messagebox, simpledialog
 
 import numpy as np
 
@@ -212,7 +219,8 @@ class BackgroundDialog:
 
     # ------------------------------------------------------------------ drawing
     def _draw(self):
-        from PIL import Image, ImageTk
+        from PIL import Image
+        ImageTk = desktop.image_module()
         c = self.canvas
         c.delete("all")
         self._imgs = []

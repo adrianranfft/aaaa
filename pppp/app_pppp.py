@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import copy
 import os
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from aaaa_common import desktop
+if desktop.qt:
+    from aaaa_common import qt_controls as tk
+else:
+    import tkinter as tk
+if desktop.qt:
+    from aaaa_common.qt_controls import ttk, filedialog, messagebox
+else:
+    from tkinter import ttk, filedialog, messagebox
 
 from aaaa_common import ui_common as U
 from aaaa_common.i18n import _, LANGUAGES
@@ -208,12 +215,13 @@ class PpppApp:
         self.title_lbl.pack(anchor="w")
         self.path_lbl = ttk.Label(left, text="", style="Muted.TLabel")
         self.path_lbl.pack(anchor="w")
-        self.v_lang = tk.StringVar(value=dict(LANGUAGES)[i18n.LANG])
-        lcb = ttk.Combobox(hdr, textvariable=self.v_lang, state="readonly", width=9,
-                           values=[n for _k, n in LANGUAGES])
-        lcb.pack(side="left", padx=(3, 12))
-        lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
-        U.tip(lcb, "Sprache wechseln: Die Oberfläche wird neu aufgebaut.")
+        if not desktop.qt:
+            self.v_lang = tk.StringVar(value=dict(LANGUAGES)[i18n.LANG])
+            lcb = ttk.Combobox(hdr, textvariable=self.v_lang, state="readonly", width=9,
+                               values=[n for _k, n in LANGUAGES])
+            lcb.pack(side="left", padx=(3, 12))
+            lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
+            U.tip(lcb, "Sprache wechseln: Die Oberfläche wird neu aufgebaut.")
         for txt, cmd, sty in (("DDDD …", self._open_profiles, "TButton"),
                               ("Automatischer Import …", self._auto_import, "TButton"),
                               ("Neues Projekt", self._new, "TButton"),
@@ -221,6 +229,9 @@ class PpppApp:
                               ("Speichern", self._save, "Accent.TButton")):
             ttk.Button(hdr, text=txt, command=cmd, style=sty).pack(side="left", padx=3)
 
+        if desktop.qt:
+            from aaaa_common.qt_language import LanguageChoice
+            self.cb_lang = LanguageChoice(i18n.LANG, self._switch_language).at_right(hdr.q.layout())
         body = ttk.PanedWindow(self.root, orient="vertical")
         body.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self.nb = ttk.Notebook(body)
@@ -253,6 +264,11 @@ class PpppApp:
         for txt, cmd in (("Entfernen", self._del_panel), ("Duplizieren", self._dup_panel),
                          ("+ Panel", self._add_panel)):
             ttk.Button(bar, text=txt, command=cmd).pack(side="right", padx=2)
+        if desktop.qt:
+            from PySide6.QtWidgets import QPushButton
+            button = QPushButton(_("+ FITS-Master"), bar.q)
+            button.clicked.connect(self._add_master)
+            bar.q.layout().addWidget(button)
         cols = ("name", "mode", "count", "profile") + tuple(f"s_{d.id}" for d in STEP_DEFS)
         self.ptree = ttk.Treeview(lf, columns=cols, show="tree headings", selectmode="extended")
         self.ptree.heading("#0", text="ID")
@@ -308,6 +324,16 @@ class PpppApp:
 
         fl = ttk.LabelFrame(f, text="Ordner & Kalibriersatz", padding=6)
         fl.pack(fill="x", pady=(10, 0))
+        if desktop.qt:
+            from PySide6.QtWidgets import QLabel
+            from PySide6.QtCore import Qt
+            self.light_box = fl.q
+            self.mode_box = mf.q
+            self.master_label = QLabel(f.q)
+            self.master_label.setTextFormat(Qt.PlainText)
+            self.master_label.setWordWrap(True)
+            self.master_label.hide()
+            f.q.layout().addWidget(self.master_label)
         U.tip(fl, HELP["folders"])
         self.ftree = ttk.Treeview(fl, columns=("n", "calib"), show="tree headings", height=3)
         self.ftree.heading("#0", text="Ordner")
@@ -370,7 +396,8 @@ class PpppApp:
         ttk.Checkbutton(of, text="TIFF gestretcht", variable=self.v_out_ts).pack(anchor="w")
         sf = ttk.LabelFrame(row, text="Solving (blind)", padding=6)
         sf.pack(side="left", fill="both", expand=True)
-        U.tip(ttk.Checkbutton(sf, text="Stack lösen", variable=self.v_solve), HELP["solve"]).pack(anchor="w")
+        self.solve_box = ttk.Checkbutton(sf, text="Stack lösen", variable=self.v_solve)
+        U.tip(self.solve_box, HELP["solve"]).pack(anchor="w")
         U.tip(ttk.Checkbutton(sf, text="Profil prüfen", variable=self.v_control),
               HELP["control"]).pack(anchor="w")
         self.cb_tifflin = ttk.Checkbutton(sf, text="TIFF ist linear", variable=self.v_tiff_lin)
@@ -655,6 +682,12 @@ class PpppApp:
         U.tip(b, HELP["range"])
         b.pack(side="left", padx=6)
         self.run_buttons.append(b)
+        if desktop.qt:
+            from PySide6.QtWidgets import QPushButton
+            self.ptgui_button = QPushButton(_("PTGui-Projekt erzeugen"), bar2.q)
+            self.ptgui_button.setToolTip(_("Experimentelles PTGui-Legacy-Projekt (.pts) mit Sternkontrollpunkten"))
+            self.ptgui_button.clicked.connect(self._make_pts)
+            bar2.q.layout().addWidget(self.ptgui_button)
         b = ttk.Button(bar2, text="Hugin-Projekt erzeugen", command=self._make_pto)
         U.tip(b, "Schritt 900: Hugin-Datei mit allen exportierten Panels, Startpositionen aus dem Plate-Solve, "
                  "Objektivparametern für Vordergrundbilder und Kontrollpunkten aus den Sternen.")
@@ -695,6 +728,8 @@ class PpppApp:
         kinds = {input_kind(f.path) for f in pn.folders if os.path.isdir(f.path)}
         kind = "NEF" if kinds == {"raw"} else "TIFF" if kinds == {"tiff"} else "/".join(sorted(kinds)) or "–"
         cnt = f"{n} {kind}" + (" · " + _("{n} Ordner", n=len(pn.folders)) if len(pn.folders) > 1 else "")
+        if pn.master_path:
+            cnt = _("Master + WCS") if pn.master_wcs else _("Master")
         steps = []
         for sid in STEP_IDS:
             st = self.project.step_state(pn, sid) if self.project.root else \
@@ -722,6 +757,15 @@ class PpppApp:
         self._loading = True
         try:
             self._enable_detail(pn is not None)
+            if desktop.qt:
+                master = bool(pn and pn.master_path)
+                self.light_box.setVisible(not master)
+                self.mode_box.setEnabled(not master)
+                self.solve_box.q.parentWidget().setEnabled(not master or not pn.master_wcs)
+                self.master_label.setVisible(master)
+                if master:
+                    status = _("Master + WCS") if pn.master_wcs else _("Master ohne WCS")
+                    self.master_label.setText(f"{status} · {pn.master_path}")
             if pn is None:
                 return
             self.v_name.set(pn.name)
@@ -800,7 +844,7 @@ class PpppApp:
                 self.profile_map[txt] = prof["id"]
         self.cb_profile.configure(values=list(self.profile_map))
         cur = next((t for t, i in self.profile_map.items() if pn and i == pn.profile), "")
-        if not cur and pn and not pn.profile:
+        if not cur and pn and not pn.profile and not pn.master_path:
             cur = next((t for t, i in self.profile_map.items() if i.endswith(f"__{fid}")), "")
             if cur:
                 pn.profile = self.profile_map[cur]
@@ -857,11 +901,29 @@ class PpppApp:
             self._update_profiles()
             self._detail_changed()
 
+    def _add_master(self):
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        path, _filter = QFileDialog.getOpenFileName(
+            self.root.q, _("FITS-Master auswählen"), "", "FITS (*.fit *.fits *.fts)")
+        if not path:
+            return
+        try:
+            panel = self.project.add_master(path)
+        except (OSError, ValueError, TypeError, IndexError) as error:
+            QMessageBox.warning(self.root.q, "PPPP", _("Ungültiges FITS-Bild") + f"\n{path}\n{error}")
+            return
+        self._mark_dirty()
+        self._fill_panel_tree()
+        self.ptree.selection_set(panel.id)
+        self._select_panel()
+
     def _add_panel(self):
         pn = self.project.add_panel(_("Panel {n}", n=len(self.project.panels) + 1))
         self._mark_dirty()
         self._fill_panel_tree()
         self.ptree.selection_set(pn.id)
+        if desktop.qt:
+            self._select_panel()
         self._add_folder()
 
     def _dup_panel(self):
@@ -1192,9 +1254,10 @@ class PpppApp:
                        on_close=lambda: (self.store.__init__(self.store.root), self._refresh_all()))
 
     def _switch_language(self):
-        lang = {n: k for k, n in LANGUAGES}.get(self.v_lang.get(), "de")
+        lang = self.cb_lang.key() if desktop.qt else {n: k for k, n in LANGUAGES}.get(self.v_lang.get(), "de")
         if lang == i18n.LANG:
             return
+        history = self.logp.text.q.toPlainText() if desktop.qt else self.logp.text.get("1.0", "end-1c")
         self._ui_to_settings()
         i18n.set_language(lang)
         self.cfg["language"] = lang
@@ -1205,6 +1268,10 @@ class PpppApp:
             c.destroy()
         self._build()
         self.worker.logp = self.logp
+        self.logp.text.configure(state="normal")
+        self.logp.text.insert("end", history)
+        self.logp.text.see("end")
+        self.logp.text.configure(state="disabled")
         self._refresh_all()
         if sel and self.ptree.exists(sel[0]):
             self.ptree.selection_set(sel)
@@ -1242,7 +1309,7 @@ class PpppApp:
         issues = [i for i in self.project.validate(self.store) if i[1] in {p.id for p in panels}]
         errs = [i for i in issues if i[0] == "fehler"]
         for lvl, pid, txt in issues:
-            self.logp.write(f"{lvl.upper()} {pid}: {txt}")
+            self.logp.write(f"{_(lvl.upper())} {pid}: {txt}")
         if errs:
             messagebox.showerror("PPPP", "Bitte zuerst beheben:\n\n" +
                                  "\n".join(f"{p}: {t}" for _l, p, t in errs))
@@ -1326,12 +1393,38 @@ class PpppApp:
             runner = self._make_runner(w)
             pipe = PanelPipeline(runner, self.project, self.store)
             todo = [pn for pn in panels if pn.id in plans]
-            for i, pn in enumerate(todo):
-                w.progress(f"{pn.id} · {pn.name}", i / len(todo))
-                pipe.run_steps(pn, plans[pn.id]["steps"], control=control_solve)
+            pipe.run_batch(todo, plans, control=control_solve)
             return True
         self._set_running(True)
         self.worker.start(job, on_done=self._run_done, title="Starte …")
+
+    def _make_pts(self):
+        if not self.project.root or self.worker.busy():
+            return
+        from PySide6.QtWidgets import QMessageBox
+        from pppp.ptgui import build_pts, destination
+        self._ui_to_settings()
+        target = destination(self.project)
+        overwrite = target.exists()
+        if overwrite and QMessageBox.question(
+                self.root.q, "PTGui", _("Projektdatei ersetzen?\n{p}", p=target),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self._save()
+        project = self.project
+
+        def job(w):
+            if destination(project) != target:
+                raise RuntimeError(_("Projektpfad geändert"))
+            return build_pts(project, self.store, log=w.log, overwrite=overwrite, cancel=w.cancel)
+
+        def done(ok, result):
+            self._set_running(False)
+            if ok:
+                self.logp.write(_("PTGui-Datei: {p}", p=result))
+
+        self._set_running(True)
+        self.worker.start(job, on_done=done, title="PTGui Legacy …")
 
     def _make_pto(self):
         if not self.project.root or self.worker.busy():
@@ -1366,6 +1459,8 @@ class PpppApp:
             messagebox.showerror("PPPP", str(res))
 
     def _set_running(self, on):
+        if desktop.qt:
+            self.ptgui_button.setEnabled(not on)
         for b in self.run_buttons:
             b.state(["disabled"] if on else ["!disabled"])
 

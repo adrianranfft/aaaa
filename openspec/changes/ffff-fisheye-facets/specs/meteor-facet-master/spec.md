@@ -6,7 +6,7 @@ SSSS SHALL offer, as an option that is off by default, splitting the registered 
 - the UI shows the focal length together with both angles;
 - presets 14, 20, 24, 28, 35 and 50 mm, plus a free value; the default is 24 mm.
 
-The facet pixel size SHALL follow from the master's central pixel scale, so that the facet centre has the master's resolution. The facets SHALL form a grid with about 25 % overlap that covers the master's valid sky area. A layout file chosen in the project SHALL take precedence over the grid.
+The facet pixel size SHALL follow from the master's central pixel scale, so that the facet centre has the master's resolution. The facets SHALL form a grid with about 25 % overlap that covers the master's valid sky area; gaps the regular grid leaves (e.g. the corners) SHALL be filled with extra facets as FFFF does. A layout file chosen in the project SHALL take precedence over the grid.
 
 #### Scenario: 24 mm equivalent
 - **WHEN** the user picks 24 mm for a master with a central scale of 0.0337°/px

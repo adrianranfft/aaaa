@@ -50,7 +50,8 @@ _installed = False
 def install():
     """Have widgets, dialogs and window titles translated (once)."""
     global _installed
-    if _installed:
+    from aaaa_common import desktop
+    if desktop.qt or _installed:
         return
     _installed = True
     import tkinter as tk
@@ -135,6 +136,33 @@ def install():
 # =============================================================================
 
 EN = {
+    "Keine gültige Himmelslösung nach {n} Versuchen.": "No valid sky solution after {n} attempts.",
+    "Gemeinsamer RGB-Stretch für {ids}": "Shared RGB stretch for {ids}",
+    "Keine nutzbaren RGB-Pixel in {path}": "No usable RGB pixels in {path}",
+    "+ FITS-Master": "+ FITS master",
+    "FITS-Master auswählen": "Select FITS master",
+    "Ungültiges FITS-Bild": "Invalid FITS image",
+    "Master": "Master",
+    "Master + WCS": "Master + WCS",
+    "Master ohne WCS": "Master without WCS",
+    "FITS-Master fehlt oder ist ungültig. Bitte neu importieren.": "Missing or invalid FITS master. Import it again.",
+    "Bitte einen separaten Ausgabeordner wählen.": "Select a separate output folder.",
+    "Einpassen": "Fit",
+    "01   QUELLE": "01   SOURCE",
+    "Bild öffnen": "Open image",
+    "02   KACHELRASTER": "02   FACET GRID",
+    "03   EXPORT": "03   EXPORT",
+    "Kleinbild-Brennweite": "35 mm equivalent focal length",
+    "Fortsetzen": "Resume",
+    "Exportieren …": "Export …",
+    "Mausrad zum Zoomen · Ziehen zum Verschieben": "Scroll to zoom · Drag to pan",
+    "Protokoll": "Log",
+    "Ausgabeordner": "Output folder",
+    "Export läuft …": "Exporting …",
+    "Vorschau läuft …": "Generating preview …",
+    "Bitte auf das Ende der Verarbeitung warten.": "Please wait for processing to finish.",
+    "{n} Kacheln  ·  Rot {z:.0%} frei  ·  Blau {m:.0%} mehrfach":
+        "{n} facets  ·  Red {z:.0%} uncovered  ·  Blue {m:.0%} overlapping",
     # ---------------------------------------------------------------- general
     "Speichern": "Save", "Öffnen …": "Open …", "Neues Projekt": "New project", "Abbrechen": "Cancel",
     "Entfernen": "Remove", "Duplizieren": "Duplicate", "Bearbeiten": "Edit", "Neu": "New", "+ Neu": "+ New",
@@ -436,11 +464,17 @@ EN = {
     "Kennung aus den Bilddaten, z. B. NIKON Z 5": "Identifier from the image data, e.g. NIKON Z 5",
     "Notiz": "Note", "z. B. astromodifiziert": "e.g. astro-modified", "z. B. Viltrox 16 mm f/1.8":
         "e.g. Viltrox 16 mm f/1.8", "Brennweite (mm)": "Focal length (mm)",
-    "Typ (rectilinear/fisheye)": "Type (rectilinear/fisheye)", "rectilinear = normales Weitwinkel":
-        "rectilinear = normal wide angle", "Kennung aus den Bilddaten": "Identifier from the image data",
+    "Objektivtyp": "Lens type", "SPCC-Filter": "SPCC filter",
+    "Siril-Voreinstellung": "Siril default",
+    "OSC-Filter für Sirils Farbkalibrierung": "OSC filter for Siril color calibration",
+    "Kennung aus den Bilddaten": "Identifier from the image data",
     "z. B. Hα 12 nm": "e.g. Hα 12 nm", "ohne Filter": "no filter",
     "1  Kombination": "1  Combination", "2  Bilder": "2  Images", "3  Ergebnis": "3  Result", "Modell": "Model",
     "SIP-Ordnung": "SIP order", "Katalog bis Mag": "Catalogue to mag", "+ Bilder …": "+ Images …",
+    "Temporäre Dateien behalten": "Keep temporary files",
+    "Temporäre Dateien behalten in {path}": "Temporary files kept in {path}",
+    "Arbeitsordner konnte nicht entfernt werden: {path} ({error})": "Could not remove workspace: {path} ({error})",
+    "Siril-Arbeitsordner konnte nicht wiederhergestellt werden: {error}": "Could not restore the Siril working directory: {error}",
     "Sterne messen": "Measure stars", "Profil speichern": "Save profile", "Bilder für das Profil":
         "Images for the profile", "Bilder": "Images",
     "radial k1–k3": "radial k1–k3", "radial k1–k2": "radial k1–k2", "radial k1–k3 + tangential":
@@ -576,6 +610,17 @@ EN = {
     'Hintergrund einstellen': 'Adjust background',
     'Hintergrund einstellen …': 'Adjust background …',
     'Hinweis': 'Note',
+    'PTGui-Projekt erzeugen': 'Create PTGui project',
+    'Experimentelles PTGui-Legacy-Projekt (.pts) mit Sternkontrollpunkten':
+        'Experimental PTGui legacy project (.pts) with star control points',
+    'Projektdatei ersetzen?\n{p}': 'Replace project file?\n{p}',
+    'Projektpfad geändert': 'Project path changed',
+    'PTGui-Datei: {p}': 'PTGui file: {p}',
+    'Verworfene Kontrollpunkte: {n}': 'Discarded control points: {n}',
+    'Nur Geometrie – zu wenige gelöste Bilder oder keine gültigen Treffer.':
+        'Geometry only – too few solved images or no valid matches.',
+    'PTGui Legacy 11 (experimentell): {n} Bilder, {c} Kontrollpunkte. Masken manuell prüfen.':
+        'PTGui Legacy 11 (experimental): {n} images, {c} control points. Check masks manually.',
     'Hugin-Projekt erzeugen': 'Create Hugin project',
     'Katalog': 'Catalogue',
     'Klasse': 'Class',
@@ -616,6 +661,13 @@ EN = {
     'Quadrantiden': 'Quadrantids',
     'RBF': 'RBF',
     'Radiant °': 'Radiant °',
+    'Bitte in Schritt 2 einen Meteorstrom wählen.': 'Please choose a meteor shower in step 2.',
+    'Abseits': 'Off radiant',
+    'Kein Meteorstrom': 'No meteor shower',
+    'Kandidatenbilder lösen': 'Plate-solve candidate frames',
+    'Meteore außerhalb des Stroms als unsicher einstufen': 'Classify off-shower meteors as uncertain',
+    'Kein Siril für die Radiantenprüfung.': 'Siril unavailable for radiant check.',
+    'Radiantenprüfung unvollständig: {e}': 'Incomplete radiant check: {e}',
     'Radiant-Toleranz (°)': 'Radiant tolerance (°)',
     'Referenzbild': 'Reference frame',
     'Referenzbild Nr.': 'Reference frame no.',
@@ -804,6 +856,23 @@ EN = {
     # SSSS review (overlay, keys, help)
     'Hilfe': 'Help',
     'SSSS – Hilfe': 'SSSS – Help',
+    'Klick zum Sortieren, Rechtsklick zum Filtern': 'Click to sort, right-click to filter',
+    'Spalte filtern …': 'Filter column …',
+    'Alle Spaltenfilter löschen': 'Clear all column filters',
+    'Sortierung zurücksetzen': 'Reset sorting',
+    'Enthält (leer zum Löschen)': 'Contains (leave blank to clear)',
+    'Der Sternabgleich für RAW-Dateien braucht Siril.': 'Matching stars in RAW files requires Siril.',
+    'Helligkeit an Sternen abgleichen': 'Match brightness using stars',
+    'Gleicht die Meteorspuren anhand gemeinsamer Sterne an das Referenzbild an. '
+    'Unregistriert dient das erste geeignete Trefferbild als Referenz. '
+    'Liest die Bilder erneut ein. Ohne sichere Zuordnung bleibt die Helligkeit unverändert.':
+        'Match meteor trails to the reference using common stars. Unregistered masters use the first suitable '
+        'hit frame. Reads frames again. Unreliable matches leave brightness unchanged.',
+    'Bild nicht lesbar': 'Cannot read image',
+    'Sternabgleich: Referenz {name}': 'Star matching: reference {name}',
+    'Zu wenige verlässliche Sternpaare': 'Too few reliable star matches',
+    'Sternabgleich Bild {n}: ×{factor:.3f} ({count} Sterne)': 'Star matching frame {n}: ×{factor:.3f} ({count} stars)',
+    'Sternabgleich Bild {n}: unverändert ({reason})': 'Star matching frame {n}: unchanged ({reason})',
     'Nach Auswahl weiter': 'Advance after selecting',
     'Nach M oder U springt die Liste zur nächsten Spur.': 'After M or U the list moves to the next trail.',
     '↑↓ Spur · ←→ Bild · M Meteor (Master) · U abwählen · Shift+M / Shift+U ganzes Bild · '
@@ -847,12 +916,16 @@ ist; oben links steht, was noch fehlt. Jeder Schritt kann jederzeit wiederholt w
 wechselt den Schritt.
 1 Eingang: Ordner mit registrierten FITS oder Ordner mit RAW-Dateien wählen – oder ein gespeichertes \
 SSSS-Projekt öffnen.
-2 Erkennung: „Erkennen“ starten. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
+2 Erkennung: Strom und Toleranz wählen, dann „Erkennen“ starten. Die Radiantenprüfung dient zunächst nur zur Information. Der optionale Filter stuft unpassende automatische Meteore als unsicher ein. SSSS sucht Spuren im Differenzbild (Bild − Vergleichsbild) und ordnet sie ein.
 3 Prüfung: die Liste durchgehen und Treffer an- oder abwählen. Rechts oben steht der Ausschnitt um die Spur, \
 rechts unten das ganze Bild mit allen Spuren rot markiert.
-4 Meteor-Master: Modus, Objektiv und Strom wählen und „Meteor-Master erstellen“. „Nur Spuren des Stroms“ \
+4 Meteor-Master: Modus und Objektiv wählen und „Meteor-Master erstellen“. „Nur Spuren des Stroms“ \
 nimmt nur Spuren, deren Großkreis höchstens um die Radiant-Toleranz am Radianten vorbeigeht; die Auswahl \
-bleibt dabei unverändert, und der Master bekommt den Stromnamen im Dateinamen.
+bleibt dabei unverändert, und der Master bekommt den Stromnamen im Dateinamen. „Vordergrund“ gilt nur für den \
+registrierten Master: Spuren aus anderen Uhrzeiten können auf dem Vordergrund des Referenzbilds landen. \
+„abschneiden“ versteckt sie hinter dem Vordergrund (Einzelbild), „Himmel füllen“ holt den Himmel hinter dem \
+Vordergrund aus anderen Bildern der Nacht und macht den Vordergrund durchsichtig (Panorama). Die Himmelsmaske \
+liegt als meteors/sky/sky_mask_auto.png bereit; eine korrigierte Kopie als sky_mask.png hat Vorrang.
 5 Kontrolle: nach einem registrierten Master zeigt SSSS alle Spuren im Master, grün = Strom, rot = abseits, \
 mit ihrer Rückverlängerung entlang des Großkreises. Stimmen Bilder mit eigenem Plate-Solve und abgeleitete \
 Bilder im Abstand zum Radianten überein, kommen rote Spuren nicht von der Ausrichtung. Doppelklick in der \
@@ -921,13 +994,17 @@ ersetzt die Spurliste und die Auswahl (SSSS fragt vorher).""": """Workflow
 The work is split into five steps (tabs). A tab unlocks once its precondition is met; the top left names what \
 is still missing. Every step can be repeated at any time. Ctrl+1 … Ctrl+5 switches the step.
 1 Input: choose a folder with registered FITS or a folder with RAW files – or open a saved SSSS project.
-2 Detection: start "Detect". SSSS looks for trails in the difference image (frame − reference) and classifies \
+2 Detection: choose a shower and tolerance, then start "Detect". Radiant checks are informational by default. The optional filter marks incompatible automatic meteor candidates as uncertain. SSSS looks for trails in the difference image (frame − reference) and classifies \
 them.
 3 Review: go through the list and select or deselect hits. Top right shows the cutout around the trail, bottom \
 right the whole frame with all trails marked in red.
-4 Meteor master: choose mode, lens and shower and press "Create meteor master". "Shower trails only" takes only \
+4 Meteor master: choose mode and lens and press "Create meteor master". "Shower trails only" takes only \
 trails whose great circle passes the radiant within the radiant tolerance; your selection stays unchanged, and \
-the master gets the shower name in its file name.
+the master gets the shower name in its file name. "Foreground" applies to the registered master only: trails \
+from other times can land on the foreground of the reference frame. "clip" hides them behind the foreground \
+(single image), "fill sky" takes the sky behind the foreground from other frames of the night and makes the \
+foreground transparent (panorama). The sky mask is stored as meteors/sky/sky_mask_auto.png; a corrected copy \
+saved as sky_mask.png takes precedence.
 5 Check: after a registered master SSSS shows every trail in the master, green = shower, red = off the radiant, \
 with its backward extension along the great circle. If frames with their own plate solve and derived frames \
 agree in their distance to the radiant, red trails do not come from the registration. A double-click in the \
@@ -1189,6 +1266,11 @@ first).""",
     'Modus': 'Mode', 'Objektiv': 'Lens',
     'Meteorstrom für die Radiant-Zuordnung und den Strom-Filter.':
         'Meteor shower for the radiant assignment and the shower filter.',
+    'Spuren am Radianten ausrichten': 'Align trails with the radiant',
+    'Maximaler Drehwinkel (°)': 'Maximum rotation (°)',
+    'Nur registriert. Bei größerer Abweichung bleibt die Spur unverändert.':
+        'Registered only. Trails beyond the limit remain unchanged.',
+    'Bitte einen Drehwinkel von 0 bis 90° eingeben.': 'Enter a rotation angle from 0 to 90°.',
     'Nur Spuren des Stroms': 'Shower trails only',
     'Spuren abseits des Radianten (Doppelklick: in der Prüfung zeigen)':
         'Trails off the radiant (double-click: show in the review)',
@@ -1249,4 +1331,249 @@ first).""",
         'linear values of the master; not every program handles it well.',
     'Nach dem Strom-Filter {s} bleibt keine Spur übrig – kein Master geschrieben.':
         'No trail is left after the shower filter {s} – no master written.',
+    'Vordergrund': 'Foreground',
+    'behalten': 'keep',
+    'abschneiden': 'clip',
+    'Himmel füllen': 'fill sky',
+    'Füllbilder': 'Fill frames',
+    'Horizontabstand (°)': 'Horizon distance (°)',
+    'Inhalt': 'Content',
+    'Himmel mit Sternschnuppen': 'Sky with meteors',
+    'Nur Sternschnuppen (schwarz)': 'Meteors only (black)',
+    'Beides': 'Both',
+    'TIF gestreckt': 'TIF stretch',
+    'linear': 'linear',
+    'asinh (für gestreckte Bilder)': 'asinh (for stretched images)',
+    ' – asinh-gestreckt': ' – asinh stretched',
+    'Nur registrierter Master. Himmel mit Sternschnuppen: wie bisher. Nur Sternschnuppen: eine Datei '
+    '<Name>_meteors mit den Sternschnuppen auf exakt schwarzem Hintergrund, ohne Himmel und Sterne, mit '
+    'dem WCS des Referenzbilds. Zum Einbinden in ein anderes Bild mit „Negativ multiplizieren“ (Screen) '
+    'oder „Addieren“, oder über den WCS registrieren. Der Übergang zum Schwarz ist weich, ohne Kante. '
+    'Beides: beide Dateien aus demselben Lauf.':
+        'Registered master only. Sky with meteors: as before. Meteors only: a file <name>_meteors with the '
+        'meteors on an exactly black background, without sky and stars, with the WCS of the reference frame. To '
+        'put it into another image with "Screen" or "Add", or register it by its WCS. The transition to black '
+        'is soft, without an edge. Both: both files from the same run.',
+    'Nur für das TIF von „Nur Sternschnuppen“. linear: die Werte wie im FIT, passend zu einem noch '
+    'linearen Bild. asinh: gestreckt, zum Einblenden in ein schon gestrecktes Bild; Schwarz bleibt exakt '
+    'schwarz, ohne Schwarzpunkt. Das FIT bleibt immer linear.':
+        'Only for the TIF of "Meteors only". linear: the values as in the FIT, for an image that is still '
+        'linear. asinh: stretched, for blending into an image that is already stretched; black stays exactly '
+        'black, no black point. The FIT always stays linear.',
+    ' – mit Alphakanal': ' – with alpha channel',
+    'Himmel füllen: Plate-Solve „nur Trefferbilder“ – gefüllt wird nur aus Trefferbildern':
+        'Fill sky: plate solve "hit frames only" – the sky is filled from hit frames only',
+    'Nur registrierter Master. Spuren aus anderen Uhrzeiten können auf dem Vordergrund des Referenzbilds '
+    'landen, weil sich der Himmel dreht. behalten: wie bisher. abschneiden: Spuren verschwinden hinter dem '
+    'Vordergrund (Einzelbild). Himmel füllen: der Himmel hinter dem Vordergrund kommt aus anderen Bildern der '
+    'Nacht, der Vordergrund wird durchsichtig; dazu eine Himmelsmaske (PNG) und ein TIF mit Alphakanal '
+    '(Panorama, FFFF-Kacheln). Die automatische Maske liegt in meteors/sky/sky_mask_auto.png; eine '
+    'korrigierte Kopie als sky_mask.png hat Vorrang.':
+        'Registered master only. Trails from other times can land on the foreground of the reference frame '
+        'because the sky turns. keep: as before. clip: trails disappear behind the foreground (single image). '
+        'fill sky: the sky behind the foreground comes from other frames of the night and the foreground becomes '
+        'transparent; with a sky mask (PNG) and a TIF with alpha channel (panorama, FFFF facets). The automatic '
+        'mask is stored in meteors/sky/sky_mask_auto.png; a corrected copy saved as sky_mask.png takes '
+        'precedence.',
+    'Anzahl der Bilder, aus denen der Himmel hinter dem Vordergrund gefüllt wird (2–12), verteilt über die '
+    'Nacht, Anfang und Ende zuerst. Mehr Bilder füllen mehr, dauern aber länger.':
+        'Number of frames the sky behind the foreground is filled from (2–12), spread over the night, start and '
+        'end first. More frames fill more but take longer.',
+    'Füllbilder liefern nur Himmel, der mindestens so weit über ihrem eigenen Horizont liegt. Darunter '
+    'verschieben Refraktion und Dunst die Sterne, und die Nähte passen schlechter.':
+        'Fill frames only give sky at least this far above their own horizon. Below that, refraction and haze '
+        'shift the stars and the seams fit worse.',
+    'Kacheln': 'Facets',
+    'Kacheln für das Panorama (FFFF)': 'Facets for the panorama (FFFF)',
+    'Brennweite (mm)': 'Focal length (mm)',
+    'Kacheln nicht erstellt: {e}': 'Facets not created: {e}',
+    'Nur registrierter Master. Zerlegt den Master nach dem Erstellen mit FFFF in gerade (rektilineare) '
+    'Kacheln für Hugin oder PTGui, jede mit eigenem Himmels-WCS aus dem Master (kein neuer Plate-Solve). '
+    'Die Kacheln liegen in meteors/facets/. Bei „Himmel füllen“ bekommt jede Kachel die Himmelsmaske als '
+    'Alphakanal; Kacheln nur mit Vordergrund entfallen.':
+        'Registered master only. After it is created, FFFF splits the master into straight (rectilinear) facets '
+        'for Hugin or PTGui, each with its own sky WCS from the master (no new plate solve). The facets are '
+        'stored in meteors/facets/. With "fill sky" every facet gets the sky mask as alpha channel; facets with '
+        'foreground only are left out.',
+    'Bildwinkel der Kacheln als Kleinbild-Brennweite, passend zu den anderen Bildern des Panoramas. '
+    'Vorgaben 14–50 mm oder ein eigener Wert. Die Kachelgröße folgt aus dem Maßstab in der Mitte des '
+    'Masters, die Kacheln überlappen etwa 25 %.':
+        'Field of view of the facets as full-frame focal length, to match the other frames of the panorama. '
+        'Presets 14–50 mm or your own value. The facet size follows from the scale at the centre of the master; '
+        'the facets overlap by about 25 %.',
+    # FFFF – Fisheye Facet Flattening Facility
+    'Eingang und Ausgabe':
+        'Input and output',
+    'Bild oder Ordner':
+        'Image or folder',
+    'Datei …':
+        'File …',
+    'Ordner …':
+        'Folder …',
+    'Ausgabeordner':
+        'Output folder',
+    'automatisch (DDDD-Profil, sonst gemessen)':
+        'automatic (DDDD profile, else measured)',
+    'äquidistant (genähert)':
+        'equidistant (approximate)',
+    'Layout':
+        'Layout',
+    'Raster aus Brennweite (mm)':
+        'Grid from focal length (mm)',
+    'Raster':
+        'Grid',
+    'Laden …':
+        'Load …',
+    'Speichern …':
+        'Save …',
+    'Kennung':
+        'Id',
+    'Breite':
+        'Width',
+    'Höhe':
+        'Height',
+    'Bildwinkel °':
+        'Field of view °',
+    'Gieren °':
+        'Yaw °',
+    'Nicken °':
+        'Pitch °',
+    'Rollen °':
+        'Roll °',
+    'Zerlegen':
+        'Split',
+    'TIF 16 Bit':
+        'TIF 16 bit',
+    'FITS':
+        'FITS',
+    'bikubisch':
+        'bicubic',
+    'bilinear':
+        'bilinear',
+    'Probelauf':
+        'Dry run',
+    'Fortsetzen':
+        'Resume',
+    'Vorschau':
+        'Preview',
+    'Bitte ein Bild oder einen Ordner wählen.':
+        'Please choose an image or a folder.',
+    'Keine Bilder in {p}':
+        'No images in {p}',
+    'Modell: {d} – {w}×{h} px':
+        'Model: {d} – {w}×{h} px',
+    'Breite und Höhe müssen ganze Zahlen sein, die Winkel Zahlen.':
+        'Width and height must be whole numbers, the angles numbers.',
+    'Raster {f:g} mm ≙ {h:.1f}° × {v:.1f}°: {n} Kacheln':
+        'Grid {f:g} mm ≙ {h:.1f}° × {v:.1f}°: {n} facets',
+    'Layout gespeichert: {p}':
+        'Layout saved: {p}',
+    'Abdeckung: {z:.0%} ohne Kachel, {o:.0%} einfach, {m:.0%} mehrfach':
+        'Coverage: {z:.0%} without facet, {o:.0%} single, {m:.0%} multiple',
+    ' – Objektivmodell genähert':
+        ' – approximate lens model',
+    'Bitte einen Ausgabeordner wählen.':
+        'Please choose an output folder.',
+    'Fertig: {o} geschrieben, {s} übersprungen, {f} fehlgeschlagen':
+        'Done: {o} written, {s} skipped, {f} failed',
+    ' – abgebrochen':
+        ' – cancelled',
+    'Zerlegen …':
+        'Splitting …',
+    'Objektivmodell für die Umrechnung Fisheye -> Kachel. Automatisch: ein passendes DDDD-Profil, sonst die von SSSS gemessene Objektivform (ZPN), sonst äquidistant. Ohne DDDD-Profil sind die Kachelränder nur genähert gerade (Ausgabe „approximate“).':
+        'Lens model for the fisheye -> facet mapping. Automatic: a matching DDDD profile, else the lens shape measured by SSSS (ZPN), else equidistant. Without a DDDD profile the facet borders are only approximately straight (output "approximate").',
+    'Raster aus Kacheln mit dem Bildwinkel dieser Kleinbild-Brennweite, 3:2, etwa 25 % Überlappung, Kachelgröße aus dem Maßstab in der Bildmitte.':
+        'Grid of facets with the field of view of this full-frame focal length, 3:2, about 25 % overlap, facet size from the scale at the image centre.',
+    'FFFF zerlegt Fisheye-Aufnahmen in gerade (rektilineare) Kacheln.\n1. Bild oder Ordner wählen (FITS, TIF, PNG, JPEG) und einen Ausgabeordner.\n2. Objektivmodell wählen. Mit einem DDDD-Profil sind die Kacheln exakt, sonst genähert.\n3. Layout: Sobald ein Bild gewählt ist, entsteht ein Raster aus der eingestellten Brennweite, Lücken werden gefüllt. Es passt sich an Bild, Objektiv und Brennweite an, bis du es bearbeitest oder ein Layout lädst. „Lücken füllen“ ergänzt jedes Layout. Kacheln in der Tabelle bearbeiten: Gieren dreht nach rechts, Nicken nach oben, Rollen im Uhrzeigersinn.\n4. Die Vorschau zeigt die echten Kachelränder auf dem Bild und folgt jeder Änderung von selbst; rot = von keiner Kachel erfasst, blau = mehrfach. Die in der Tabelle gewählte Kachel ist hervorgehoben; ein Klick ins Bild wählt die Kachel dort (erneut klicken wechselt zur nächsten).\n5. „Zerlegen“ schreibt je Kachel einen Ordner mit zeitlich nummerierten Dateien (als Siril-Sequenz nutzbar), eine Maske, das Layout und ein Manifest. „Fortsetzen“ überspringt fertige Dateien. Originale bleiben unverändert.':
+        'FFFF splits fisheye images into straight (rectilinear) facets.\n1. Choose an image or a folder (FITS, TIF, PNG, JPEG) and an output folder.\n2. Choose the lens model. With a DDDD profile the facets are exact, otherwise approximate.\n3. Layout: as soon as an image is chosen, a grid from the chosen focal length is created and its gaps are filled. It follows image, lens and focal length until you edit it or load a layout. "Fill gaps" extends any layout. Edit facets in the table: yaw turns right, pitch up, roll clockwise.\n4. The preview shows the real facet borders on the image and follows every change by itself; red = covered by no facet, blue = covered more than once. The facet chosen in the table is highlighted; a click into the image selects the facet there (click again for the next one).\n5. "Split" writes one folder per facet with files numbered by time (usable as a Siril sequence), a mask, the layout and a manifest. "Resume" skips finished files. Originals stay unchanged.',
+    'Modell: {w}×{h} px': 'Model: {w}×{h} px',
+    'Lücken füllen': 'Fill gaps',
+    ', davon {e} für Lücken': ', {e} of them for gaps',
+    'Lücken gefüllt: {e} Kachel(n) hinzugefügt': 'Gaps filled: {e} facet(s) added',
+    'Keine Lücke, die eine weitere Kachel lohnt': 'No gap worth another facet',
+    'Fügt Kacheln dort hinzu, wo das Layout Teile des Bildes nicht erfasst, jeweils auf die größte Lücke ausgerichtet, bis weniger als 1 % offen ist.':
+        'Adds facets where the layout leaves parts of the image uncovered, each aimed at the largest gap, until less than 1 % is open.',
+    'Klick wählt die Kachel an dieser Stelle; erneut klicken wechselt zur nächsten Kachel dort.':
+        'A click selects the facet at this spot; click again for the next facet there.',
 }
+
+
+# PPPP processing messages
+EN.update({
+    'GHS Luminanz: {n} Stufen': 'Luminance GHS: {n} stages',
+    'Ungültige RGB-Daten in {path}': 'Invalid RGB data in {path}',
+    'FEHLER: {error}': 'ERROR: {error}',
+    'Kontroll-Solve': 'Verification solve',
+    '  Kontrolle Bild {a}: Abweichung zum Profil im Himmel max {b:.2f} px, RMS {c:.2f} px – {d}': '  Frame {a}: maximum sky deviation from profile {b:.2f} px, RMS {c:.2f} px – {d}',
+    '{a} Bilder konvertiert': 'Converted {a} images',
+    '  siril> set_bgsamples ({a} Punkte)': '  siril> set_bgsamples ({a} points)',
+    '{a}: kein Stack vorhanden – bitte ab {b} ausführen': '{a}: no stack available – run from {b}',
+    'gestackt': 'stacked',
+    '  Himmelsmaske ({a}): {b:.0%} Himmel, {c} Stützpunkte': '  Sky mask ({a}): {b:.0%} sky, {c} samples',
+    'Farbkalibrierung (SPCC)': 'Color calibration (SPCC)',
+    'Sterne getrennt (StarNet)': 'Stars separated (StarNet)',
+    '  {a}: Bildmitte gelöst ({b:.1f}″/px)': '  {a}: image center solved ({b:.1f}″/px)',
+    '{a}: Ergebnis von {b} unvollständig – bitte ab {c} neu ausführen': '{a}: incomplete result for {b} – restart from {c}',
+    '{a} · 100: Ordner {b}: {c} Bilder ({d}) – {e}': '{a} · 100: Folder {b}: {c} images ({d}) – {e}',
+    'konvertiert {a}': 'converted {a}',
+    '{a} Ordner zusammengeführt': 'merged {a} folders',
+    '{a}: Objektivprofil {b} nicht gefunden': '{a}: lens profile {b} not found',
+    'Transformationen (bestes Referenzbild)': 'Transformations (best reference frame)',
+    'registrierte Bilder ausgegeben': 'registered images written',
+    'registriert': 'registered',
+    'Hintergrund (GraXpert)': 'Background (GraXpert)',
+    'Hintergrund ({a}{b})': 'Background ({a}{b})',
+    '  Farbfaktoren von {a} übernommen: ': '  Applied color factors from {a}: ',
+    '  Hinweis: kein SPCC-Sensor bei der Kamera eingetragen – Siril nutzt seine Voreinstellung': '  No camera SPCC sensor specified – using the Siril default',
+    '  Farbfaktoren (für Vordergrund): ': '  Color factors (for foreground): ',
+    '  {a} gelöscht ({b:.1f} GB frei)': '  {a} deleted ({b:.1f} GB freed)',
+    '  {a}: nicht konvertiert': '  {a}: not converted',
+    '{a} gelöst': '{a} solved',
+    '  {a}: Bildmitte nicht gelöst – übersprungen': '  {a}: image center not solved – skipped',
+    'kalibriert {a}': 'calibrated {a}',
+    '  „Bestes Bild“ lieferte keine Bilder – Rückfall auf das mittlere Bild': '  No images from best frame selection – using middle frame',
+    '  Hinweis: GraXpert nutzt keine Himmelsmaske – bei Vordergrund im Bild Ergebnis prüfen': '  GraXpert uses no sky mask – check the result if the frame contains foreground',
+    '{a}: Farbfaktoren fehlen – zuerst {b} für das passende Himmel-Panel ausführen': '{a}: missing color factors – first run {b} for the matching sky panel',
+    '  {a}: Solving fehlgeschlagen ({b})': '  {a}: solve failed ({b})',
+    '  Objektivform: c3 = {a:.3f}': '  Lens model: c3 = {a:.3f}',
+    '  {a}: entwickelte TIFFs – Kalibrierung übersprungen': '  {a}: developed TIFFs – skipped calibration',
+    '  Stützpunkte setzen nicht möglich ({a}) – Siril wählt sie selbst': '  Could not set samples ({a}) – Siril will select them',
+    ' mit {name}': ' with {name}',
+    ' (CFA für Drizzle)': ' (CFA for drizzle)',
+    'Polynom {degree}': 'Polynomial {degree}',
+    ', nur Himmel': ', sky only',
+    'ZU GROSS (Fokus/Profil prüfen)': 'TOO LARGE (check focus/profile)',
+    ' (Vordergrund)': ' (foreground)',
+    'Hugin-Projekt: {a}': 'Hugin project: {a}',
+    'Keine exportierten Panels für das Panorama gefunden.': 'No exported panels found for panorama.',
+    '{a} Kontrollpunkte -> {b}': '{a} control points -> {b}',
+    '{a}: Export fehlt – nicht im Panorama': '{a}: no export – excluded from panorama',
+    '{a}: kein TIFF exportiert – nicht im Panorama': '{a}: no TIFF export – excluded from panorama',
+    'Kontrollpunkte: {a}': 'Control points: {a}',
+    '{a}: kein WCS ({b}) – Startposition 0/0/0': '{a}: no WCS ({b}) – initial position 0/0/0',
+    '{a}: Fisheye-Profil – keine Hugin-Objektivparameter (Fisheye in Hugin folgt mit Stufe 2)': '{a}: fisheye profile – no Hugin lens parameters',
+    '  Maske nicht geschrieben: {a}': '  Mask not written: {a}',
+    '{a}: kein Profil – Objektivparameter in Hugin optimieren': '{a}: no profile – optimize lens parameters in Hugin',
+    '  {a} Bilder -> {b} ({c})': '  {a} images -> {b} ({c})',
+    '  {a}: {b} Bilder ({c})': '  {a}: {b} images ({c})',
+    '  {a}: Solve fehlgeschlagen ({b})': '  {a}: solve failed ({b})',
+    'FEHLER': 'ERROR',
+    'WARNUNG': 'WARNING',
+    'Sicherung: {path}': 'Backup: {path}',
+    'Migration Schema {old} -> {new}': 'Migrating schema {old} -> {new}',
+    'Kopie': 'Copy',
+    'doppelte Panel-ID': 'duplicate panel ID',
+    'kein Ordner mit Lights': 'no light frame folder',
+    'Ordner fehlt: {value}': 'missing folder: {value}',
+    'keine Bilder in {value}': 'no images in {value}',
+    'Kalibriersatz unbekannt: {value}': 'unknown calibration set: {value}',
+    'Kalibrierung auf entwickelten TIFFs wird übersprungen': 'skipping calibration of developed TIFFs',
+    'NEF und TIFF in einem Panel gemischt': 'mixed NEF and TIFF in one panel',
+    'kein Objektivprofil gewählt': 'no lens profile selected',
+    'Rotkanal aus entwickeltem TIFF (Weißabgleich, Gamma)': 'red channel from developed TIFF (white balance, gamma)',
+    'Profil nicht gefunden: {value}': 'profile not found: {value}',
+    'kein passendes Himmel-Panel für die Farbfaktoren – Farbe wird übersprungen': 'no matching sky panel for color factors – skipping color',
+    'Hintergrund-Satz „{value}“ fehlt – Standard wird verwendet': 'missing background preset “{value}” – using default',
+    'Drizzle braucht RAW-Daten (CFA) – bei TIFF ohne Drizzle': 'drizzle requires RAW (CFA) – disabled for TIFF',
+    'kein manuelles Referenzbild – mittleres Bild wird verwendet': 'no manual reference frame – using middle frame',
+})

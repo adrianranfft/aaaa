@@ -37,18 +37,32 @@ import csv
 import json
 
 import sirilpy as s
-from sirilpy import tksiril, SirilError
+from sirilpy import SirilError
+from aaaa_common import desktop
 
-s.ensure_installed("ttkthemes")
+if not desktop.qt:
+    from sirilpy import tksiril
+    s.ensure_installed("ttkthemes")
 s.ensure_installed("scipy")
 s.ensure_installed("astropy")
 s.ensure_installed("astroquery")
 s.ensure_installed("pillow")
 
 import numpy as np  # noqa: E402
-import tkinter as tk  # noqa: E402
-from tkinter import ttk, filedialog, messagebox  # noqa: E402
-from ttkthemes import ThemedTk  # noqa: E402
+from aaaa_common import desktop
+if desktop.qt:
+    from aaaa_common import qt_controls as tk
+else:
+    import tkinter as tk
+if desktop.qt:
+    from aaaa_common.qt_controls import ttk, filedialog, messagebox
+else:
+    from tkinter import ttk, filedialog, messagebox
+if desktop.qt:
+    ThemedTk = tk.Tk
+    tksiril = tk
+else:
+    from ttkthemes import ThemedTk
 from scipy.ndimage import gaussian_filter  # noqa: E402
 from astropy.io import fits  # noqa: E402
 from astropy.wcs import WCS  # noqa: E402
@@ -1572,21 +1586,27 @@ class StarProtectGUI:
         outer = ttk.Frame(self.root, padding=10)
         outer.pack(fill=tk.BOTH, expand=True)
         frm = ttk.Frame(outer)
-        frm.grid(row=0, column=0, sticky="nsew")
+        frm.grid(row=0, column=0, rowspan=2 if desktop.qt else 1, sticky="nsew")
         self._build_help_panel(outer)
 
         ttk.Label(frm, text=_("Helle Katalogsterne schützen, Rest reduzieren")).grid(
             row=0, column=0, sticky="w", pady=(0, 8))
-        lf = ttk.Frame(frm)
-        lf.grid(row=0, column=1, sticky="e", pady=(0, 8))
-        ll = ttk.Label(lf, text=_("Sprache") + ":")
-        ll.pack(side=tk.LEFT, padx=(0, 4))
-        self.lang_var = tk.StringVar(value="English" if LANG == "en" else "Deutsch")
-        lcb = ttk.Combobox(lf, textvariable=self.lang_var, values=["Deutsch", "English"],
-                           state="readonly", width=9)
-        lcb.pack(side=tk.LEFT)
-        lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
-        self._bind_help("lang", ll, lcb)
+        if desktop.qt:
+            from aaaa_common.qt_language import LanguageChoice
+            self.cb_lang = LanguageChoice(LANG, self._switch_language)
+            self.cb_lang.setToolTip(_("Sprache"))
+            outer.q.layout().addWidget(self.cb_lang, 0, 1, tk.Qt.AlignRight | tk.Qt.AlignTop)
+        else:
+            lf = ttk.Frame(frm)
+            lf.grid(row=0, column=1, sticky="e", pady=(0, 8))
+            ll = ttk.Label(lf, text=_("Sprache") + ":")
+            ll.pack(side=tk.LEFT, padx=(0, 4))
+            self.lang_var = tk.StringVar(value="English" if LANG == "en" else "Deutsch")
+            lcb = ttk.Combobox(lf, textvariable=self.lang_var, values=["Deutsch", "English"],
+                               state="readonly", width=9)
+            lcb.pack(side=tk.LEFT)
+            lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
+            self._bind_help("lang", ll, lcb)
 
         def add_rows(params, r):
             for key, label, default, lo, hi, inc, tip in params:
@@ -1872,19 +1892,21 @@ class StarProtectGUI:
     # --------------------------------------------------------- Hilfe-Panel
     def _build_help_panel(self, parent):
         box = ttk.LabelFrame(parent, text=_("Erklärung"), padding=6)
-        box.grid(row=0, column=1, sticky="nsew", padx=(12, 0))
+        box.grid(row=int(desktop.qt), column=1, sticky="nsew", padx=(12, 0))
         parent.columnconfigure(1, weight=1)
-        parent.rowconfigure(0, weight=1)
+        parent.rowconfigure(int(desktop.qt), weight=1)
         style = ttk.Style()
         bg = style.lookup("TFrame", "background") or "#2b2b2b"
         fg = style.lookup("TLabel", "foreground") or "#e0e0e0"
-        import tkinter.font as tkfont
-        try:
-            base_font = tkfont.nametofont("TkDefaultFont")
-            self._title_font = base_font.copy()
-            self._title_font.configure(weight="bold", size=abs(int(base_font.cget("size"))) + 1)
-        except Exception:
-            base_font, self._title_font = None, None
+        base_font, self._title_font = None, None
+        if not desktop.qt:
+            import tkinter.font as tkfont
+            try:
+                base_font = tkfont.nametofont("TkDefaultFont")
+                self._title_font = base_font.copy()
+                self._title_font.configure(weight="bold", size=abs(int(base_font.cget("size"))) + 1)
+            except tk.TclError:
+                pass
         self.help_text = tk.Text(box, wrap="word", width=46, height=30, relief="flat",
                                  font=base_font, spacing1=1, spacing3=1,
                                  borderwidth=0, padx=4, pady=4, bg=bg, fg=fg,
@@ -1920,7 +1942,7 @@ class StarProtectGUI:
 
     def _switch_language(self):
         global LANG
-        new = "en" if self.lang_var.get() == "English" else "de"
+        new = self.cb_lang.key() if desktop.qt else ("en" if self.lang_var.get() == "English" else "de")
         if new == LANG:
             return
         params = self._current_params()
@@ -2147,7 +2169,8 @@ class PreviewWindow:
         return {_(k): v for k, v in self.ZOOMS}
 
     def __init__(self, gui, stars, bottom_up):
-        from PIL import Image, ImageTk  # noqa: F401
+        from PIL import Image
+        ImageTk = desktop.image_module()
         self.gui = gui
         self.H, self.W = stars.shape[1:]
         self.bottom_up = bottom_up
@@ -2250,7 +2273,8 @@ class PreviewWindow:
                                                     outline="#ffd400", width=2)
 
     def refresh(self, full=False):
-        from PIL import Image, ImageTk
+        from PIL import Image
+        ImageTk = desktop.image_module()
         import time
         if not self._alive:
             return

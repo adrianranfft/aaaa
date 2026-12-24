@@ -6,11 +6,14 @@ user confirms in the preview; only then are panels and calibration sets created.
 
 from __future__ import annotations
 
+import math
 import os
+from aaaa_common.i18n import _
 import re
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 
 from aaaa_common.exif import read_exif
 from aaaa_common.project import RAW_EXT, TIFF_EXT, LightFolder, CalibFrames
@@ -58,6 +61,9 @@ class Group:
     include: bool = True
     center: tuple | None = None   # (RA, Dec) from the fast solve
     note: str = ""
+    panel_label: str = ""
+    overlay: bool = False
+    reference: str = ""
 
     @property
     def key(self):
@@ -99,8 +105,18 @@ def scan(root, log=print):
                     t = None
             out.append(ImageInfo(p, kind, ex.get("model", ""), ex.get("lens", ""), ex.get("focal_mm", 0.0),
                                  ex.get("iso", 0), ex.get("exposure", 0.0), t))
-        log(f"  {os.path.relpath(dp, root)}: {len(files)} Bilder ({kind})")
+        log(_('  {a}: {b} Bilder ({c})', a=os.path.relpath(dp, root), b=len(files), c=kind))
     return out
+
+
+def _partition(path):
+    """Keep numbered panels distinct even across optional LIGHTS directories."""
+    folder = Path(path).parent
+    for parent in (folder, *folder.parents):
+        match = re.search(r"(?<![a-z0-9])panel[ _-]*(?:rgb[ _-]*)?(\d+)(?!\d)", parent.name, re.I)
+        if match:
+            return parent, f"RGB{int(match[1]):02d}"
+    return None, ""
 
 
 def group_images(images, gap_minutes=3.0):
@@ -110,8 +126,19 @@ def group_images(images, gap_minutes=3.0):
     """
     groups = []
     lights = sorted((i for i in images if i.kind == "light"), key=lambda i: (i.time or datetime.min, i.path))
-    cur = None
+    partitions = {}
+    structured = any(_partition(i.path)[0] for i in lights)
     for im in lights:
+        folder, label = _partition(im.path)
+        parts = Path(im.path).parent.parts
+        if any(re.search(r"(?<![a-z])softstart?(?![a-z])", part, re.I) for part in parts):
+            groups.append(Group("light", [im], name=f"Softstar {Path(im.path).stem}",
+                                include=False, overlay=True))
+            continue
+        meteor = (structured and im.path.lower().endswith(TIFF_EXT)
+                  and any(re.match(r"meteors?\b", part, re.I) for part in parts))
+        bucket = (folder, meteor)
+        cur = partitions.get(bucket)
         key = (im.model, im.lens, round(im.focal_mm, 1), im.iso, round(im.exposure, 3))
         new = cur is None or key != cur.key
         if not new and im.time and cur.files[-1].time:
@@ -119,7 +146,9 @@ def group_images(images, gap_minutes=3.0):
             limit = max(gap_minutes, 3 * (im.exposure or 0) / 60.0 + 0.5)
             new = gap > limit
         if new:
-            cur = Group("light")
+            cur = Group("light", name="Meteors" if meteor else label,
+                        panel_label=label, include=not meteor)
+            partitions[bucket] = cur
             groups.append(cur)
         cur.files.append(im)
     by_folder = {}
@@ -129,7 +158,9 @@ def group_images(images, gap_minutes=3.0):
     for (kind, folder), files in sorted(by_folder.items()):
         groups.append(Group(kind, files, name=os.path.basename(folder)))
     for k, g in enumerate([g for g in groups if g.kind == "light"], start=1):
-        g.name = f"Panel {k}"
+        if not g.name:
+            g.name = f"Panel {k}"
+    unique_names(groups)
     return groups
 
 
@@ -150,6 +181,30 @@ def name_for(ra, dec, fov_deg=60.0):
         return SkyCoord(ra * u.deg, dec * u.deg).get_constellation()
     except Exception:  # noqa: BLE001
         return ""
+
+
+def match_overlays(groups):
+    """Use spherical distance, including wraparound at RA zero."""
+    def separation(a, b):
+        ra, dec = map(math.radians, a)
+        rb, db = map(math.radians, b)
+        hav = math.sin((dec-db)/2)**2 + math.cos(dec)*math.cos(db)*math.sin((ra-rb)/2)**2
+        return math.degrees(2 * math.asin(math.sqrt(min(1.0, hav))))
+
+    def solved(g):
+        return g.center is not None and all(map(math.isfinite, g.center)) and g.mode == "sky"
+
+    refs = [g for g in groups if g.panel_label and g.include and solved(g)]
+    for g in groups:
+        if not g.overlay:
+            continue
+        g.reference = ""
+        if solved(g):
+            distances = sorted((separation(g.center, ref.center), ref.name) for ref in refs)
+            if distances and distances[0][0] <= 3 and (
+                    len(distances) == 1 or distances[1][0] - distances[0][0] >= 0.5):
+                g.reference = distances[0][1]
+        g.name = f"Softstar {Path(g.files[0].path).stem} -> {g.reference or '?'}"
 
 
 def unique_names(groups):
@@ -174,13 +229,18 @@ def quick_solve(group, solver, log=print):
     try:
         res = solver(mid.path)
     except Exception as e:  # noqa: BLE001
-        log(f"  {group.name}: Solve fehlgeschlagen ({e})")
+        log(_('  {a}: Solve fehlgeschlagen ({b})', a=group.name, b=e))
         res = None
+    group.center = None
     if not res:
         group.mode = "foreground"
         group.note = "nicht lösbar – Vordergrund?"
         return None
     group.center = res
+    group.mode = "sky"
+    group.note = ""
+    if group.panel_label or group.overlay:
+        return res
     n = name_for(*res)
     if n:
         group.name = n
@@ -203,8 +263,8 @@ def make_link_folder(files, target, log=print):
                 how = "Symlink"
             except OSError:
                 shutil.copy2(im.path, dst)
-                how = "Kopie"
-    log(f"  {len(files)} Bilder -> {target} ({how})")
+                how = _("Kopie")
+    log(_('  {a} Bilder -> {b} ({c})', a=len(files), b=target, c=how))
     return target
 
 

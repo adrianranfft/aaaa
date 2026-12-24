@@ -143,7 +143,7 @@ def stack(seq, out, rej="w", sig_low=3.0, sig_high=3.0, norm="addscale", output_
             raise ValueError(weight)
         a.append(f"-weight={weight}")
     a.append("-32b")
-    a.append(f"-out={q(out)}")
+    a.append(qopt("-out", out))
     return a
 
 
@@ -151,7 +151,7 @@ def stack_master(seq, out, norm=None):
     """Master for bias/dark (no normalisation) or flat (mul)."""
     a = ["stack", seq, "rej", "3", "3"]
     a.append("-nonorm" if norm is None else f"-norm={norm}")
-    a.append(f"-out={q(out)}")
+    a.append(qopt("-out", out))
     return a
 
 
@@ -231,8 +231,12 @@ def savetif(path):
     return ["savetif", q(path)]
 
 
-def autostretch_linked():
-    return ["autostretch", "-linked"]
+def autostretch_unlinked():
+    return ["autostretch"]
+
+
+def shared_mtf(midtones):
+    return ["mtf", "0", f"{midtones:.10f}", "1"]
 
 
 def findstar():

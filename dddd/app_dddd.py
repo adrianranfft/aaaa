@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import os
 import time
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from aaaa_common import desktop
+if desktop.qt:
+    from aaaa_common import qt_controls as tk
+else:
+    import tkinter as tk
+if desktop.qt:
+    from aaaa_common.qt_controls import ttk, filedialog, messagebox
+else:
+    from tkinter import ttk, filedialog, messagebox
 
 from aaaa_common import ui_common as U
 from aaaa_common.i18n import _, LANGUAGES
@@ -49,16 +56,22 @@ class ProfilesWindow:
         U.apply_style(top)
         hdr = ttk.Frame(top, padding=(14, 10))
         hdr.pack(fill="x")
-        ttk.Label(hdr, text="DDDD – Distortion Dossier & Data Depot", style="Title.TLabel").pack(anchor="w")
+        title_row = ttk.Frame(hdr)
+        title_row.pack(fill="x")
+        ttk.Label(title_row, text="DDDD – Distortion Dossier & Data Depot", style="Title.TLabel").pack(side="left")
         self.root_lbl = ttk.Label(hdr, text="", style="Muted.TLabel")
         self.root_lbl.pack(anchor="w")
         if on_close is None:      # started standalone: own language choice
-            self.v_lang = tk.StringVar(value=dict(LANGUAGES)[i18n.LANG])
-            lcb = ttk.Combobox(hdr, textvariable=self.v_lang, state="readonly", width=9,
-                               values=[n for _k, n in LANGUAGES])
-            lcb.place(relx=1.0, rely=0.0, anchor="ne")
-            lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
-            U.tip(lcb, "Sprache wechseln: Die Oberfläche wird neu aufgebaut.")
+            if not desktop.qt:
+                self.v_lang = tk.StringVar(value=dict(LANGUAGES)[i18n.LANG])
+                lcb = ttk.Combobox(hdr, textvariable=self.v_lang, state="readonly", width=9,
+                                   values=[n for _k, n in LANGUAGES])
+                lcb.place(relx=1.0, rely=0.0, anchor="ne")
+                lcb.bind("<<ComboboxSelected>>", lambda _e: self._switch_language())
+                U.tip(lcb, "Sprache wechseln: Die Oberfläche wird neu aufgebaut.")
+            if desktop.qt:
+                from aaaa_common.qt_language import LanguageChoice
+                self.cb_lang = LanguageChoice(i18n.LANG, self._switch_language).at_right(title_row.q.layout())
         body = ttk.PanedWindow(top, orient="vertical")
         body.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self.nb = ttk.Notebook(body)
@@ -79,7 +92,7 @@ class ProfilesWindow:
         top.protocol("WM_DELETE_WINDOW", self._close)
 
     def _switch_language(self):
-        lang = {n: k for k, n in LANGUAGES}.get(self.v_lang.get(), "de")
+        lang = self.cb_lang.key() if desktop.qt else {n: k for k, n in LANGUAGES}.get(self.v_lang.get(), "de")
         if lang == i18n.LANG:
             return
         i18n.set_language(lang)
@@ -431,12 +444,11 @@ class ProfilesWindow:
                          "Bei astromodifizierter Kamera z. B. „Full spectrum“ bzw. der eingebaute Ersatzfilter.")],
             "lenses": [("name", "Name", str, "z. B. Viltrox 16 mm f/1.8"),
                        ("focal_mm", "Brennweite (mm)", float, ""),
-                       ("kind", "Typ (rectilinear/fisheye)", str, "rectilinear = normales Weitwinkel"),
+                       ("kind", "Objektivtyp", str, "Objektivtyp"),
                        ("exif_lens", "EXIF-Objektiv", str, "Kennung aus den Bilddaten")],
             "filters": [("name", "Name", str, "z. B. Hα 12 nm"),
                         ("spcc_filter", "SPCC-Filter", str,
-                         "Filtername für die Farbkalibrierung genau wie in Sirils SPCC-Liste („spcc_list oscfilter“). "
-                         "Leer = ohne Filter."),
+                         "OSC-Filter für Sirils Farbkalibrierung"),
                         ("narrowband", "Schmalband (keine SPCC)", bool,
                          "Hα, OIII …: keine spektrophotometrische Kalibrierung, das Panel bekommt nur seine Farbe."),
                         ("color", "Farbe (red/teal/green/blue)", str,
@@ -449,7 +461,20 @@ class ProfilesWindow:
         vars_ = {}
         for r, (attr, label, kind, hint) in enumerate(fields):
             U.help_label(dlg, label, hint or label, row=r, column=0, sticky="w", padx=10, pady=4)
-            if kind is bool:
+            if attr in ("kind", "spcc_filter"):
+                if attr == "kind":
+                    choices = [("rectilinear", "rechtwinklig"), ("fisheye", "Fisheye")]
+                    selected = "fisheye" if obj and obj.kind == "fisheye" else "rectilinear"
+                else:
+                    from aaaa_common.siril_adapter import osc_filter_names
+                    selected = obj.spcc_filter if obj else ""
+                    names = osc_filter_names()
+                    if selected and selected not in names:
+                        names.append(selected)
+                    choices = [("", "Siril-Voreinstellung")] + [(name, name) for name in names]
+                v = U.KeyCombo(dlg, choices, selected, width=34)
+                v.grid(row=r, column=1, padx=10, pady=4, sticky="ew")
+            elif kind is bool:
                 v = tk.BooleanVar(value=bool(getattr(obj, attr)) if obj else False)
                 ttk.Checkbutton(dlg, variable=v).grid(row=r, column=1, padx=10, pady=4, sticky="w")
             else:
@@ -502,6 +527,9 @@ class ProfilesWindow:
         def ok():
             vals = {}
             for attr, (v, kind) in vars_.items():
+                if isinstance(v, U.KeyCombo):
+                    vals[attr] = v.key()
+                    continue
                 if kind is bool:
                     vals[attr] = bool(v.get())
                     continue
@@ -589,6 +617,10 @@ class ProfilesWindow:
         ttk.Button(bb, text="Entfernen", command=self._del_images).pack(side="left", padx=4)
         mb = ttk.Button(bb, text="Sterne messen", style="Accent.TButton", command=self._measure)
         mb.pack(side="left", padx=(12, 0))
+        if desktop.qt:
+            from PySide6.QtWidgets import QCheckBox
+            self.keep_temp = QCheckBox(_("Temporäre Dateien behalten"), bb.q)
+            bb.q.layout().addWidget(self.keep_temp)
         U.tip(mb, "NEF/TIFF: Siril konvertiert, debayert und löst jedes Bild blind (Astrometry.net). Bereits "
                   "gelöste FITS werden direkt verwendet. Danach gemeinsame Anpassung aller Bilder.")
         ttk.Label(b, text="Tipp: kurze Belichtungen ohne Strichspuren, Fokus wie beim Shooting. Kamera zwischen den "
@@ -681,18 +713,25 @@ class ProfilesWindow:
         except ValueError:
             mag = 7.5
         sip_order = int(self.v_sip.get())
+        keep_temp = desktop.qt and self.keep_temp.isChecked()
         self.save_btn.state(["disabled"])
         self.result = None
 
         def job(w):
             U.ensure_packages([("astroquery", "astroquery")])
+            if fits_only:
+                return measure(w)
+            from aaaa_common.siril_adapter import SirilRunner, profile_workspace
+            runner = SirilRunner(self.siril, w.log, w.progress)
+            runner.cancel = w.cancel
+            with profile_workspace(runner, U.work_root(), keep_temp) as work:
+                return measure(w, runner, work)
+
+        def measure(w, runner=None, work=None):
             from dddd.profile_fit import measure_profile, profile_quality
             paths = files
-            if not fits_only:
-                from aaaa_common.siril_adapter import SirilRunner, prepare_profile_frames
-                runner = SirilRunner(self.siril, w.log, w.progress)
-                runner.cancel = w.cancel
-                work = os.path.join(U.work_root(), time.strftime("%Y%m%d-%H%M%S"))
+            if runner is not None:
+                from aaaa_common.siril_adapter import prepare_profile_frames
                 focal = None
                 if lens.focal_mm:
                     focal = lens.focal_mm
@@ -719,9 +758,6 @@ class ProfilesWindow:
                                                  terms=terms[0], tangential=terms[1], log=w.log,
                                                  projection="fisheye" if fish else "rectilinear")
             q, sip = profile_quality(res, grid, sip_order=sip_order)
-            if not fits_only:
-                import shutil
-                shutil.rmtree(work, ignore_errors=True)
             return dict(res=res, grid=grid, q=q, sip=sip, sources=files)
         self.worker.start(job, on_done=self._measured, title="Profil wird gemessen …")
 

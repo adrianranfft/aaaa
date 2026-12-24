@@ -73,3 +73,20 @@ Results of steps 100–300 SHALL be deleted automatically after the following st
 - **WHEN** the user starts "Aufräumen"
 - **THEN** sizes per step are listed and nothing is deleted before confirmation
 
+### Requirement: Stack output paths
+Light and master stack commands SHALL quote the entire -out option when the output path contains spaces.
+#### Scenario: Project name contains a space
+- **WHEN** a stack targets a project named 2026-12 Geminids
+- **THEN** Siril receives one output argument including the complete path
+
+### Requirement: Bounded stack solve retries
+After an unsuccessful full-frame local solve, PPPP SHALL try two shrinking centred squares followed by four offset squares, stopping at first valid celestial solution. It SHALL preserve the full pixel array and transfer the WCS including SIP by correcting CRPIX for the crop origin. It SHALL record attempts and leave originals untouched.
+
+#### Scenario: Centre fails
+- **WHEN** only a shifted crop solves
+- **THEN** the solution maps crop and corresponding full-frame points to the same sky coordinates
+
+#### Scenario: Abort or exhaustion
+- **WHEN** the user cancels or all candidates fail
+- **THEN** the solve is not marked successful and cancellation stops further attempts
+

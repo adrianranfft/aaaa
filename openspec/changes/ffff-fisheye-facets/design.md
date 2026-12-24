@@ -24,7 +24,7 @@ The source is the handoff "Fisheye Panel Splitter" (21.12.2026); this design ada
 ## Decisions
 
 ### D1 Separate tool FFFF, shared core
-`ffff/geometry.py` holds rays, rotation, facet camera and lens projection, with no Siril and no UI. `ffff/mapping.py` holds the maps, masks, resampling and map cache. On top of these sit `ffff/layout.py` (JSON, validation, start layout, coverage, preview) and `ffff/export.py` (TIFF/FITS, manifest, resume), then `ffff/app_ffff.py` and `ffff/__main__.py` (CLI). SSSS imports `ffff.geometry` and `ffff.mapping` directly. A shared package is simpler than copying, and FFFF stays usable on its own. Alternative rejected: a module only in `aaaa_common` (the user chose a separate tool).
+`ffff/geometry.py` holds rays, rotation, facet camera and lens projection, with no Siril and no UI. `ffff/mapping.py` holds the maps, masks, resampling and map cache. On top of these sit `ffff/layout.py` (JSON, validation, grid and gap fill, coverage, preview) and `ffff/export.py` (TIFF/FITS, manifest, resume), then `ffff/app_ffff.py` and `ffff/__main__.py` (CLI). SSSS imports `ffff.geometry`, `ffff.mapping` and `ffff.layout` directly (the only cross-tool imports besides PPPP → DDDD, checked by `tests/test_layout.py`). A shared package is simpler than copying, and FFFF stays usable on its own. Alternative rejected: a module only in `aaaa_common` (the user chose a separate tool).
 
 ### D2 Lens model: reuse `LensModel`, no second model
 Projection goes through the existing `LensModel` (DDDD profile). Without a profile, FFFF uses the ZPN c3 measured by SSSS (as in `crop_solve`, R = ψ + c3·ψ³). If there is none either, it uses equidistant with f = hypot(W−1, H−1)/π, marked `approximate`. This guarantees that facet geometry and SSSS WCS use the same model. Using a separate θ-polynomial as in the handoff would risk two diverging conventions.
@@ -54,6 +54,10 @@ Consistency check: the pose from each solved facet alone may differ from the com
 ### D5b Use A: field of view chosen by full-frame focal length
 The user picks the facet field of view for the master split as a full-frame-equivalent focal length, so that facets match the other panels of the panorama (e.g. 24 mm). Horizontal field of view α = 2·atan(36 / (2·f)), vertical β = 2·atan(24 / (2·f)), 3:2 landscape. The UI shows both values, e.g. "24 mm ≙ 73,7° × 53,1°". Presets are 14, 20, 24, 28, 35 and 50 mm, plus a free value. The facet pixel size follows from the master's central pixel scale s, so the facet centre is neither upsampled nor reduced: width = 2·tan(α/2) / tan(s), e.g. about 2550 px at 24 mm and 0.034°/px. The facet layout follows from the chosen field of view: a grid with about 25 % overlap that covers the valid sky area of the master, shown in the preview before writing.
 
+Gap fill (added 2026-12-22): rows by pitch with a yaw step widened by 1/cos(pitch) leave the diagonal corners of a wide fisheye uncovered (24 mm on the 2026-12-14 master: 20 % without facet). After the grid, the uncovered valid points (32 px grid) are split into connected regions; an extra facet of the grid's size is aimed at the normalised mean ray of the largest region (yaw = atan2(x, z), pitch = asin(y), roll 0) and kept when it covers at least 0.5 % of the valid area that was still open. Repeat until under 1 % is open, nothing useful can be added, or 12 extra facets (ids `g01` …). Simple and deterministic; an optimal cover is not the aim, overlap is cheap.
+
+Automatic grid and preview (added 2026-12-22): the fixed 5-facet start layout (2400 × 1600 px, 70°, independent of the image scale) is gone. FFFF creates the grid as soon as an image is chosen and keeps doing so on changes of image, lens model or focal length while the layout is "automatic"; editing, loading or adding facets makes it hand-made and from then on it is only re-previewed. The CLI uses the 24 mm grid when neither `--layout` nor `--focal` is given.
+
 ### D5c Use A: sky mask of a filled master
 A master filled by change `ssss-sky-fill` comes with `<stem>_himmelsmaske.png`. The split resamples it with the facet map by nearest neighbour and ANDs it with the validity mask; the facet TIFF gets the result as alpha (Hugin and PTGui respect alpha). Facets without sky are skipped. Hugin then composites the panorama foreground over the sky facets, and meteors behind the panorama's silhouette disappear there, not at the fisheye's silhouette.
 
@@ -81,3 +85,11 @@ A master filled by change `ssss-sky-fill` comes with `<stem>_himmelsmaske.png`. 
 ## Findings before implementation
 
 2026-12-13 Z7II, first camera position (21:31–00:57): about 110 solve attempts, 1 solved. The embedded preview of `DSC_1600` shows a sky almost fully covered by clouds lit by light pollution, with stars only in small gaps. The user confirms many clouds. The second position (03:28–04:22, `DSC_2700`) is clear apart from a cloud bank at the horizon and solves almost every frame. The failures are therefore weather, not lens model or plan. For use B on this night, expect at best a partial gain from frames with larger cloud gaps; task 6.1 measures it. Every extra solved frame of the fixed first position strengthens the pose for all its frames.
+
+## Findings during implementation (2026-12-22)
+
+- 2026-12-14 Z7II: the central scale of the solved frames is 62.4″/px = 0.0173°/px. The value 0.0337 quoted above is
+  the ZPN coefficient c3, not the scale. At the real scale a 24 mm facet is about 4900 × 3270 px (scenario numbers
+  in the spec stay a pure calculation example). For the probe of task 6.1, 30° facets are 1771 × 1181 px.
+- SSSS imports `ffff.layout` too (grid layout for the master split), see D1.
+- The FFFF window got a language switch like SSSS (user request).

@@ -134,6 +134,22 @@ def test_build_sky_master_and_skip(tmp_path):
     assert abs(m[0, 650, 940] - 0.1) < 1e-6                      # skipped trail not drawn, background kept
 
 
+def test_scale_registered_signals_only(tmp_path):
+    ref = _wcs()
+    bg = np.full((3, H, W), .1, np.float32)
+    trail = _trail_with_crop(tmp_path, 0, _line_pts([600, 500], [700, 560]), ref, ref, "")
+    out = str(tmp_path / "master.fit")
+
+    def render(scales):
+        S.build_sky_master([trail], lambda f: ref, bg, ref, out, content="both", scales=scales, log=quiet)
+        return read_fits(out)[0] - bg, read_fits(S.meteor_layer_path(out))[0]
+
+    base = render(None)
+    for before, after in zip(base, render({0: 2})):
+        assert before.max() > 0
+        np.testing.assert_allclose(after, 2 * before, atol=1e-6)
+
+
 def test_pick_reference_and_fill_by_time():
     ref = _wcs()
     info = {f: dict(wcs=S.wcs_to_text(S.shifted_wcs(ref, 600 * (f - 4))), stars=s,
@@ -516,3 +532,51 @@ def test_profile_added_later_rebuilds_without_siril(tmp_path, monkeypatch):
     info = S.SkySolver(r, str(tmp_path / "sky"), quiet, store_root=st.root).solve({0: files[0]})
     assert r.solves + r.tests == n and info[0]["geometry"].startswith("profile:")
     assert _px_err(S.wcs_from_header_text(info[0]["wcs"]), truth(0), (60, 80)) < 0.5
+
+
+def test_bounded_solver_resume_and_reference(tmp_path):
+    import pytest
+    from aaaa_common import lens_sidecar as LS
+    from aaaa_common.siril_adapter import Cancelled
+
+    raw, files = _raw_files(tmp_path, 23)
+    LS.set_user(str(raw), projection="rectilinear")
+    ref = _frame_truth(None, (60, 80), ra=100.0, dec=80.0, scale=0.0125)
+    sizes, progress = [], []
+
+    class RecordingRunner(SolveRunner):
+        def run(self, args, what=None):
+            if args[0] == "convert":
+                sizes.append(len(os.listdir(self.cwd)))
+                assert not list((tmp_path / "sky" / "work" / "conv").glob("*.fit"))
+            super().run(args, what)
+
+    runner = RecordingRunner(lambda k: S.shifted_wcs(ref, 60 * k))
+    sky = tmp_path / "sky"
+    solver = S.SkySolver(runner, str(sky), quiet, lambda msg, frac: progress.append(frac))
+    sources = dict(enumerate(files))
+    solver.solve(sources, keep=2)
+    assert sizes == [10, 10, 3]
+    assert progress == [i / 23 for i in range(23)]
+    assert (sky / "sky_ref.fit").is_file()
+    assert not (sky / "work").exists()
+    assert all(rec["solved"] for rec in solver.solve(sources).values())
+    assert sizes == [10, 10, 3]
+
+    # Cancel between blocks, then finish the missing frames from a new session.
+    other = str(tmp_path / "other")
+    solver = S.SkySolver(runner, other, quiet)
+    solve_block = solver._solve_block
+
+    def stop_after_block(*args):
+        solve_block(*args)
+        runner.cancel.set()
+
+    solver._solve_block = stop_after_block
+    with pytest.raises(Cancelled):
+        solver.solve(sources)
+    assert sizes[-1] == 10
+    runner.cancel.clear()
+    result = S.SkySolver(runner, other, quiet).solve(sources)
+    assert sizes == [10, 10, 3, 10, 10, 3]
+    assert all(result[i]["time"][14:16] == f"{i:02d}" for i in sources)

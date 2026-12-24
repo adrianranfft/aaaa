@@ -22,3 +22,4 @@ __pycache__/
 *.rw2
 *.tif
 *.tiff
+**/_katalog/hipparcos_i239_j2000_v1.npy

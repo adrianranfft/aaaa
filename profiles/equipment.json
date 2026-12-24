@@ -1,0 +1,82 @@
+{
+  "cameras": [
+    {
+      "id": "nikonz5-2",
+      "name": "Nikon Z5_2",
+      "width": 6064,
+      "height": 4040,
+      "pixel_um": 5.92,
+      "exif_model": "NIKON Z5_2",
+      "note": "",
+      "spcc_sensor": "",
+      "spcc_lpf": ""
+    },
+    {
+      "id": "nikon-z5a",
+      "name": "Nikon Z5a",
+      "width": 6040,
+      "height": 4032,
+      "pixel_um": 5.94,
+      "exif_model": "NIKON Z 5",
+      "note": "",
+      "spcc_sensor": "",
+      "spcc_lpf": ""
+    },
+    {
+      "id": "nikon-z7-2",
+      "name": "Nikon Z7_2",
+      "width": 8288,
+      "height": 5520,
+      "pixel_um": 4.33,
+      "exif_model": "NIKON Z 7_2",
+      "note": "",
+      "spcc_sensor": "",
+      "spcc_lpf": ""
+    }
+  ],
+  "lenses": [
+    {
+      "id": "ttartisan",
+      "name": "ttartisan",
+      "focal_mm": 11.0,
+      "kind": "fisheye",
+      "exif_lens": ""
+    },
+    {
+      "id": "viltrox-af-16-1-8-z",
+      "name": "Viltrox AF 16/1.8 Z",
+      "focal_mm": 16.0,
+      "kind": "rectilinear",
+      "exif_lens": "Viltrox AF 16/1.8 Z"
+    },
+    {
+      "id": "samyang-af-24mm-f1-8",
+      "name": "SAMYANG AF 24mm F1.8",
+      "focal_mm": 24.0,
+      "kind": "rectilinear",
+      "exif_lens": "SAMYANG AF 24mm F1.8"
+    }
+  ],
+  "filters": [
+    {
+      "id": "ohne",
+      "name": "ohne Filter",
+      "spcc_filter": "",
+      "narrowband": false,
+      "color": ""
+    },
+    {
+      "id": "astronomik-ha-12nm-max-fr-xt",
+      "name": "Astronomik Ha 12nm Max FR XT",
+      "spcc_filter": "",
+      "narrowband": false,
+      "color": "red"
+    }
+  ],
+  "wanted": [
+    "nikon-z5a|samyang-af-24mm-f1-8|astronomik-ha-12nm-max-fr-xt",
+    "nikon-z5a|viltrox-af-16-1-8-z|astronomik-ha-12nm-max-fr-xt",
+    "nikonz5-2|viltrox-af-16-1-8-z|ohne",
+    "nikon-z7-2|ttartisan|ohne"
+  ]
+}

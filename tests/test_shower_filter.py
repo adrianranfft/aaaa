@@ -132,3 +132,58 @@ def test_master_stem_automatic_and_own_name():
     assert M.master_stem('Gem:2026/Z5?"*', "x", "registriert") == "Gem_2026_Z5___"
     assert M.master_stem("name. ", "x", "registriert") == "name"
     assert M.master_stem(" ... ", "Z5II", "registriert") == "Z5II_meteor_master_registriert"
+
+
+def test_early_review_reversible_all_classes():
+    p = M.Params(radiant_tol=1)
+    trails = [_trail(i, 0, (200, 80), (500, 80), cls=c)
+              for i, c in enumerate(("meteor", "satellit", "meteor", "meteor"))]
+    trails[2].extra["confirmed"] = True
+    trails[3].extra["manual_cls"] = True
+    original = [t.cls for t in trails]
+    M.review_radiant(trails, p, wcs={0: _wcs()})
+    assert all(t.radiant_dist > 1 for t in trails)
+    assert [t.cls for t in trails] == original
+    M.review_radiant(trails, p, True)
+    assert [t.cls for t in trails] == ["unsicher", *original[1:]]
+    assert not trails[0].selected
+    M.review_radiant(trails, p, info_only=True)
+    assert not trails[0].selected and trails[0].cls == "unsicher"
+    M.review_radiant(trails, p)
+    assert trails[0].selected and trails[0].cls == "meteor"
+    p.radiant_tol = 90
+    M.review_radiant(trails, p, True)
+    assert trails[0].shower == p.shower
+    p.shower = "none"
+    M.review_radiant(trails, p, True)
+    assert all(t.radiant_dist < 0 and not t.shower for t in trails)
+
+
+def test_early_missing_solution_keeps_meteor():
+    t = _trail(1, 0, (200, 80), (500, 80))
+    M.review_radiant([t], M.Params(), True, {})
+    assert t.selected and t.cls == "meteor" and t.radiant_dist < 0
+
+
+def test_candidate_solver_once_per_frame(tmp_path, monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+    from ssss.app_ssss import MeteorWindow
+
+    calls = []
+
+    def solve(self, sources):
+        calls.append(sources)
+        return {0: dict(wcs=S.wcs_to_text(_wcs())), 1: None}
+
+    monkeypatch.setattr(S.SkySolver, "solve", solve)
+    worker = SimpleNamespace(log=print, progress=lambda *_: None, cancel=Event())
+    window = SimpleNamespace(siril=object())
+    trails = [_trail(i, i // 2, (200, 80), (500, 80)) for i in range(3)]
+    args = window, worker, trails, M.Params(), str, str(tmp_path), None
+    MeteorWindow._candidate_sky(*args, False, False)
+    assert not calls
+    MeteorWindow._candidate_sky(*args, True, False)
+    assert calls == [{0: "0", 1: "1"}]
+    assert all(t.radiant_dist >= 0 for t in trails[:2])
+    assert trails[-1].radiant_dist < 0

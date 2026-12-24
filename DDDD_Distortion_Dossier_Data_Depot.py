@@ -19,7 +19,11 @@ def main():
     from aaaa_common.ui_common import load_config as _cfg
     i18n.set_language(_cfg().get("language") or i18n.detect_language())
     i18n.install()
-    import tkinter as tk
+    from aaaa_common import desktop
+    if desktop.qt:
+        from aaaa_common import qt_controls as tk
+    else:
+        import tkinter as tk
     from dddd.app_dddd import ProfilesWindow
     from aaaa_common.profiles import ProfileStore, default_profile_root
     siril, msg = connect_siril()
@@ -31,4 +35,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from aaaa_common import desktop
+    desktop.launch()
     main()

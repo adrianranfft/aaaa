@@ -29,6 +29,7 @@ from aaaa_common.imgops import read_fits, write_fits, as_cube, luminance
 
 SIDEREAL_DEG_PER_S = 360.0 / 86164.0905
 SEQ = "solve_"
+SOLVE_BATCH_SIZE = 10
 METHOD = 3              # cache records: centre-crop solve with stored crop solution
 
 
@@ -89,7 +90,40 @@ def frame_to_ref(wcs_f, wcs_ref, x, y):
     return u, v
 
 
-def warp_crop(crop, x0, y0, wcs_f, wcs_ref, ref_shape, step=8):
+def radiant_rotation(t, wf, ref, radiant, limit):
+    """Return a reference-plane rotation about the projected trail midpoint."""
+    from astropy.coordinates import SkyCoord
+    import astropy.units as units
+
+    x, y = frame_to_ref(wf, ref, [t.x0, t.x1], [t.y0, t.y1])
+    if not np.isfinite([x, y]).all() or math.hypot(x[1]-x[0], y[1]-y[0]) < 1e-6:
+        return None
+    cx, cy = x.mean(), y.mean()
+    ra, dec = ref.all_pix2world([cx], [cy], 0)
+    if not np.isfinite([ra, dec]).all():
+        return None
+    mid = SkyCoord(ra[0], dec[0], unit="deg")
+    target = SkyCoord(*radiant, unit="deg")
+    if abs(math.sin(mid.separation(target).rad)) < 1e-10:
+        return None
+    # A local tangent also works for fisheye projections and off-frame radiants.
+    near = mid.directional_offset_by(mid.position_angle(target), [-1, 1] * units.arcsec)
+    u, v = ref.all_world2pix(near.ra.deg, near.dec.deg, 0, quiet=True)
+    if not np.isfinite([u, v]).all() or math.hypot(u[1]-u[0], v[1]-v[0]) < 1e-10:
+        return None
+    delta = math.atan2(v[1]-v[0], u[1]-u[0]) - math.atan2(y[1]-y[0], x[1]-x[0])
+    angle = math.remainder(delta, math.pi)
+    if abs(angle) < 1e-10 or abs(math.degrees(angle)) > limit + 1e-8:
+        return None
+    return cx, cy, angle
+
+
+def _rotate(x, y, cx, cy, angle):
+    c, s = math.cos(angle), math.sin(angle)
+    return cx + c*(x-cx) - s*(y-cy), cy + s*(x-cx) + c*(y-cy)
+
+
+def warp_crop(crop, x0, y0, wcs_f, wcs_ref, ref_shape, step=8, rotation=None):
     """
     crop: (C, h, w) values at frame pixels x0.., y0.. -> (data (C, H', W'), tx0, ty0) in reference pixels,
     or None if the crop does not land inside the reference.
@@ -104,6 +138,8 @@ def warp_crop(crop, x0, y0, wcs_f, wcs_ref, ref_shape, step=8):
     by = np.concatenate([np.full(16, y0), np.linspace(y0, y0 + h - 1, 16), np.full(16, y0 + h - 1),
                          np.linspace(y0, y0 + h - 1, 16)])
     u, v = frame_to_ref(wcs_f, wcs_ref, bx, by)
+    if rotation is not None:
+        u, v = _rotate(u, v, *rotation)
     if not (np.all(np.isfinite(u)) and np.all(np.isfinite(v))):
         return None
     tx0, ty0 = max(0, int(math.floor(u.min())) - 1), max(0, int(math.floor(v.min())) - 1)
@@ -112,6 +148,9 @@ def warp_crop(crop, x0, y0, wcs_f, wcs_ref, ref_shape, step=8):
         return None
 
     def inv(xs, ys):                     # reference pixel -> frame pixel
+        if rotation is not None:
+            cx, cy, angle = rotation
+            xs, ys = _rotate(xs, ys, cx, cy, -angle)
         ra, dec = wcs_ref.all_pix2world(xs, ys, 0)
         return wcs_f.all_world2pix(ra, dec, 0, quiet=True)
     fx, fy = _grid_map(inv, tx0, ty0, tx1, ty1, step)
@@ -152,17 +191,58 @@ def master_header(ref_hdr, ref_wcs, ref_name="", n_trails=None):
     return h
 
 
+CONTENTS = ("composite", "meteors", "both")
+
+
+def meteor_layer_path(out_path):
+    """File of the meteor-only layer next to a master: <stem>_meteors.fit (change ssss-meteor-only-master)."""
+    root, ext = os.path.splitext(out_path)
+    return root + "_meteors" + (ext or ".fit")
+
+
+def _channels(part, n):
+    if part.shape[0] == n:
+        return part
+    return np.repeat(part[:1], n, axis=0) if part.shape[0] == 1 else part[:n]
+
+
 def build_sky_master(trails, wcs_of, ref_image, ref_wcs, out_path, header=None, log=print, crop_dir=None,
-                     ref_header=None, ref_name=""):
+                     ref_header=None, ref_name="", foreground="keep", sky=None, mask_path=None,
+                     content="composite", meteor_path=None, alignment=None, scales=None):
     """
     Max-combine the selected trail crops, warped into the reference geometry, over the reference image.
     wcs_of: frame -> WCS or None. header: written as is (old behaviour); otherwise master_header() from
-    ref_header. -> (out_path, skipped trails)
+    ref_header.
+    foreground (change ssss-sky-fill): "keep" as before; "clip" multiplies the trail layer by the soft reference
+    sky mask sky["mask"]; "fill" uses sky["image"] as background and sky["coverage"] as mask, writes the
+    coverage to mask_path.
+    content (change ssss-meteor-only-master): "composite" as before; "meteors" writes only the clean meteor
+    layer on black to meteor_path (default meteor_layer_path(out_path)); "both" writes both.
+    -> (main written file: out_path, or meteor_path for "meteors"; skipped trails)
     """
     from ssss import meteors as M
-    bg = as_cube(np.asarray(ref_image, np.float32))
+    from ssss import meteor_layer as ML
+    content = content if content in CONTENTS else "composite"
+    composite = content in ("composite", "both")
+    meteors = content in ("meteors", "both")
+    if meteors and not meteor_path:
+        meteor_path = meteor_layer_path(out_path)
+    if foreground not in ("clip", "fill") or not sky:
+        foreground = "keep"
+    if foreground == "fill" and sky.get("image") is None:
+        foreground = "clip"
+    bg = as_cube(np.asarray(sky["image"] if foreground == "fill" else ref_image, np.float32))
     H, W = bg.shape[1:]
-    acc = np.zeros_like(bg)
+    vis = None
+    if foreground == "clip":
+        from ssss.sky_fill import soft
+        vis = soft(sky["mask"])
+    elif foreground == "fill":
+        vis = np.asarray(sky["coverage"], np.float32)
+    cut, outside = [], []
+    Cn = bg.shape[0]
+    acc = np.zeros_like(bg) if composite else None
+    acc_m = np.zeros_like(bg) if meteors else None
     used, skipped = 0, []
     for t in [t for t in trails if t.selected and t.extra.get("crop")]:
         wf = wcs_of(t.frame)
@@ -171,27 +251,75 @@ def build_sky_master(trails, wcs_of, ref_image, ref_wcs, out_path, header=None, 
             continue
         crop, x0, y0, _shape = M._load_crop(t, crop_dir)
         h, w = crop.shape[1:]
-        mask = M.trail_mask(M._shifted(t, x0, y0), (h, w))
-        part = np.where(mask[None], np.clip(crop, 0, None), 0)
-        if part.shape[0] != acc.shape[0]:
-            part = np.repeat(part[:1], acc.shape[0], axis=0) if part.shape[0] == 1 else part[:acc.shape[0]]
-        res = warp_crop(part, x0, y0, wf, ref_wcs, (H, W))
+        local = M._shifted(t, x0, y0)
+        layers = []
+        if composite:
+            mask = M.trail_mask(local, (h, w))
+            layers.append(_channels(np.where(mask[None], np.clip(crop, 0, None), 0), Cn))
+        if meteors:
+            layers.append(_channels(ML.clean_layer(crop, local), Cn))
+        rotation = radiant_rotation(t, wf, ref_wcs, *alignment) if alignment else None
+        res = warp_crop(np.concatenate(layers), x0, y0, wf, ref_wcs, (H, W), rotation=rotation)
         if res is None:
             skipped.append(t)
             continue
         data, tx0, ty0 = res
+        data = data[:, :H - ty0, :W - tx0]
+        if scales:
+            data *= scales.get(t.frame, 1.)
         hh, ww = data.shape[1:]
-        np.maximum(acc[:, ty0:ty0 + hh, tx0:tx0 + ww], data[:, :H - ty0, :W - tx0],
-                   out=acc[:, ty0:ty0 + hh, tx0:tx0 + ww])
+        if meteors:
+            dm = data[-Cn:]
+            np.maximum(acc_m[:, ty0:ty0 + hh, tx0:tx0 + ww], dm, out=acc_m[:, ty0:ty0 + hh, tx0:tx0 + ww])
+        part = data[:Cn]
+        if vis is not None:
+            e = part.sum(axis=0)
+            tot = float(e.sum())
+            if tot > 0:
+                seen = float((e * vis[ty0:ty0 + part.shape[1], tx0:tx0 + part.shape[2]]).sum()) / tot
+                if foreground == "clip" and seen < 0.95:
+                    cut.append(t)
+                elif foreground == "fill" and seen < 0.5:
+                    outside.append(t)
+        if composite:
+            np.maximum(acc[:, ty0:ty0 + hh, tx0:tx0 + ww], part, out=acc[:, ty0:ty0 + hh, tx0:tx0 + ww])
         used += 1
-    master = bg + acc
+    if vis is not None:
+        for a in (acc, acc_m):
+            if a is not None:
+                a *= vis[None]
     hdr = header
     if hdr is None:
         hdr = master_header(ref_header, ref_wcs, ref_name, used)
-    write_fits(out_path, master if master.shape[0] > 1 else master[0], hdr)
-    log(f"Meteor-Master (registriert): {used} Spuren -> {out_path}"
-        + (f" – {len(skipped)} ohne Ausrichtung übersprungen" if skipped else ""))
-    return out_path, skipped
+        if foreground == "fill" and composite:
+            hdr["SKYFILL"] = (True, "Sky filled from other frames")
+        if foreground in ("clip", "fill"):
+            hdr["SKYMASK"] = (str(sky.get("source", "auto")), "Sky mask of the reference frame")
+        if foreground == "fill" and sky.get("frames") and composite:
+            hdr.add_history("Sky fill from: " + ", ".join(sky["frames"])[:60])
+    tail = f" – {len(skipped)} ohne Ausrichtung übersprungen" if skipped else ""
+    if meteors:
+        mh = hdr.copy()
+        mh.pop("SKYFILL", None)
+        mh["LAYER"] = ("meteors", "Meteor layer only, background black")
+        mh.add_history("Meteor layer only, background is black (0)")
+        write_fits(meteor_path, acc_m if acc_m.shape[0] > 1 else acc_m[0], mh)
+        log(f"Nur Sternschnuppen: {used} Spuren -> {meteor_path}" + tail)
+    if composite:
+        master = bg + acc
+        write_fits(out_path, master if master.shape[0] > 1 else master[0], hdr)
+        log(f"Meteor-Master (registriert): {used} Spuren -> {out_path}" + tail)
+    if foreground == "clip":
+        log(f"  Vordergrund: {len(cut)} Spur(en) hinter dem Vordergrund des Referenzbilds abgeschnitten"
+            + (": " + ", ".join(os.path.basename(t.file or "") for t in cut[:12]) if cut else ""))
+    if foreground == "fill":
+        for t in outside:
+            log(f"  Spur außerhalb des Himmels: {t.file} (Spur #{t.id}) – dort weder Himmel noch Füllung")
+        if mask_path:
+            from ssss.sky_fill import write_mask_png
+            write_mask_png(mask_path, sky["coverage"])
+            log(f"  Himmelsmaske: {mask_path}")
+    return (out_path if composite else meteor_path), skipped
 
 
 # ----------------------------------------------------------------------------- reference choice
@@ -454,8 +582,23 @@ class SkySolver:
         todo = {f: s for f, s in sources.items() if self._cached(s) is None}
         if todo:
             self.log(f"Plate-Solve: {len(todo)} Bild(er), {len(sources) - len(todo)} aus dem Speicher")
+        frames = sorted(todo)
+        for start in range(0, len(frames), SOLVE_BATCH_SIZE):
+            if self.r.cancel.is_set():
+                raise Cancelled()
+            block = {f: todo[f] for f in frames[start:start + SOLVE_BATCH_SIZE]}
+            self._solve_block(block, keep, start, len(frames))
+        # Later blocks may have refined the lens geometry for earlier frames.
+        return {f: self._cached(s) for f, s in sources.items()}
+
+    def _solve_block(self, todo, keep, start, total):
+        from aaaa_common.siril_adapter import Cancelled
         from ssss.meteors import fresh_dir
         work = self.work = fresh_dir(os.path.join(self.dir, "work"))
+        # Windows can retain empty directories while Siril releases its working directory.
+        if any(files for _, _, files in os.walk(work)):
+            import errno
+            raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), work)
         in_dir, conv = os.path.join(work, "in"), os.path.join(work, "conv")
         os.makedirs(in_dir, exist_ok=True)
         try:
@@ -476,7 +619,7 @@ class SkySolver:
                     if nm in names:
                         conv_of[names[nm]] = os.path.join(conv, f"{SEQ}{num:05d}.fit")
             for k, (f, path) in enumerate(sorted(conv_of.items())):
-                self.progress(f"Plate-Solve {k + 1}/{len(conv_of)}", k / max(1, len(conv_of)))
+                self.progress(f"Plate-Solve {start + k + 1}/{total}", (start + k) / total)
                 src = todo[f]
                 try:
                     self._solve_one(f, src, path, keep)
@@ -490,7 +633,6 @@ class SkySolver:
         finally:
             self._leave()
             shutil.rmtree(work, ignore_errors=True)
-        return {f: self._cached(s) for f, s in sources.items()}
 
     def _leave(self):
         """Move Siril's working directory out of work/, otherwise Windows cannot delete the folder."""
@@ -545,6 +687,30 @@ class SkySolver:
             write_fits(os.path.join(self.dir, "sky_ref.fit"), data, hh)
         self._save()
 
+    def load_frame(self, src):
+        """Image data of one frame (FITS read directly, RAW converted through Siril into work/fill and deleted
+        again). -> data (C, H, W) or None (change ssss-sky-fill)"""
+        if src.lower().endswith((".fit", ".fits", ".fts")):
+            try:
+                return read_fits(src)[0]
+            except OSError:
+                return None
+        from ssss.meteors import fresh_dir
+        work = fresh_dir(os.path.join(self.dir, "work", "fill"))
+        in_dir, conv = os.path.join(work, "in"), os.path.join(work, "conv")
+        os.makedirs(in_dir, exist_ok=True)
+        try:
+            _link(src, os.path.join(in_dir, os.path.basename(src)))
+            self.r.run(C.cd(in_dir))
+            self.r.run(C.convert(SEQ, conv, debayer=True))
+            fits_files = sorted(f for f in os.listdir(conv) if f.lower().endswith(".fit")) if os.path.isdir(conv) else []
+            if not fits_files:
+                return None
+            return read_fits(os.path.join(conv, fits_files[0]))[0]
+        finally:
+            self._leave()
+            shutil.rmtree(work, ignore_errors=True)
+
     def reference_image(self, frame, src):
         """Solved image of the reference frame (sky_ref.fit, created by solving it again if missing). The WCS
         comes from the cache record, so a later geometry change applies to the reference too."""
@@ -591,7 +757,8 @@ def _link(src, dst):
 
 
 def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress=None, ref_frame=None,
-               ref_source=None, plan=None, store_root=None, keep=None):
+               ref_source=None, plan=None, store_root=None, keep=None, foreground="keep", fill=None,
+               mask_path=None, content="composite", meteor_path=None, alignment=None, normalize=False):
     """
     Whole registered-master flow: solve the hit frames (cached), choose the reference (or use ref_frame /
     ref_source), fill unsolved frames by sidereal time shift, warp and combine.
@@ -600,7 +767,10 @@ def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress
     their WCS from it (sky/frames.json).
     keep: optional callable (trails, wcs_of) -> trails to warp, called once the WCS of every hit frame is known
     and before warping (radiant assignment and shower filter, change ssss-workflow-steps).
-    -> (out_path, info dict per frame, skipped trails, reference frame)
+    foreground / fill / mask_path: change ssss-sky-fill ("keep" | "clip" | "fill"; fill = dict(frames,
+    horizon_deg)); see build_sky_master.
+    content / meteor_path: change ssss-meteor-only-master ("composite" | "meteors" | "both"); see build_sky_master.
+    -> (main written file, info dict per frame, skipped trails, reference frame)
     """
     sel_frames = sorted({t.frame for t in trails if t.selected and t.extra.get("crop")})
     if not sel_frames:
@@ -613,7 +783,7 @@ def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress
         from ssss import solve_plan as SP
         srcs = dict(plan["sources"])
         res = SP.run_plan(solver, srcs, SP.frame_times(srcs, plan.get("patterns")), plan.get("patterns"), mode,
-                          frames_json, log, progress)
+                          frames_json, log, progress, candidates=times)
         rest = [f for f in sel_frames if f not in res or (res[f]["time"] == "" and not res[f]["solved"])]
         if rest:                                   # hit frames without time: solved directly
             for f, d in solver.solve({f: source_of(f) for f in rest if source_of(f)}).items():
@@ -663,11 +833,84 @@ def sky_master(trails, source_of, runner, out_dir, out_path, log=print, progress
                 log(f"  Bild {f + 1}: keine Lösung für seine Aufstellung – nicht ausgerichtet")
     if keep is not None:
         trails = keep(trails, lambda f: wcs.get(f))
+    sky = None
+    if foreground in ("clip", "fill"):
+        sky = _prepare_sky(solver, foreground, fill or {}, ref_img, ref_wcs, rsrc, ref_frame, info, wcs,
+                           (plan or {}).get("sources") or {}, source_of, (plan or {}).get("patterns") or {},
+                           log, progress)
+        if sky.get("image") is None:
+            foreground = "clip"
+    scales = None
+    if normalize:
+        from ssss.star_normalization import factors
+        frames = {t.frame for t in trails if t.selected and t.extra.get("crop") and wcs.get(t.frame) is not None}
+        scales = factors(frames, source_of, solver.load_frame, log, runner.cancel, wcs, ref_img, ref_wcs, rsrc)
     out, skipped = build_sky_master(trails, lambda f: wcs.get(f), ref_img, ref_wcs, out_path, log=log,
-                                    ref_header=getattr(solver, "ref_header", None), ref_name=rsrc)
+                                    ref_header=getattr(solver, "ref_header", None), ref_name=rsrc,
+                                    foreground=foreground, sky=sky, mask_path=mask_path, content=content,
+                                    meteor_path=meteor_path, alignment=alignment, scales=scales)
     for t in skipped:
         log(f"  übersprungen: {t.file} (Spur #{t.id}) – nicht ausrichtbar")
     return out, info, skipped, ref_frame
+
+
+def _prepare_sky(solver, foreground, fill, ref_img, ref_wcs, rsrc, ref_frame, info, wcs, sources, source_of,
+                 patterns, log, progress):
+    """Reference sky mask and, for "fill", the filled sky layer (change ssss-sky-fill).
+    -> dict(mask, source[, image, coverage, frames])"""
+    from ssss import sky_fill as SF
+    from ssss.clear_sky import is_clouded
+    log(f"Vordergrund: {'abschneiden' if foreground == 'clip' else 'Himmel füllen'}")
+    mask, msrc = SF.reference_mask(solver.dir, ref_img, log)
+    sky = dict(mask=mask, source=msrc)
+    if foreground != "fill":
+        return sky
+    src_of = lambda f: sources.get(f) or source_of(f)  # noqa: E731
+    cands = {}
+    for f, d in (info or {}).items():
+        w = wcs.get(f) if wcs is not None and f in wcs else None
+        w = w if w is not None else d.get("wcs")          # WCS object or header text (parsed after the choice)
+        s = src_of(f)
+        if w is not None and s:
+            cands[f] = dict(time=d.get("time", ""), solved=bool(d.get("solved")), wcs=w)
+    ref_abs = os.path.abspath(rsrc)
+    exclude = {f for f in cands if f == ref_frame or os.path.abspath(src_of(f)) == ref_abs}
+    clouded = {f for f, p in (patterns or {}).items() if is_clouded(p)}
+    k = int(fill.get("frames") or SF.FILL_FRAMES)
+    horizon = float(fill.get("horizon_deg") if fill.get("horizon_deg") is not None else SF.HORIZON_DEG)
+    pick = SF.choose_fill_frames(cands, k, exclude, clouded)
+    if not pick:
+        log("  Keine Füllbilder mit Himmelsausrichtung – Spuren werden nur abgeschnitten")
+        return sky
+    log(f"  Füllbilder ({len(pick)}): " + ", ".join(
+        f"{os.path.basename(src_of(f))} {str(cands[f]['time'])[11:16]}" for f in pick)
+        + f" – Mindestabstand zum Horizont {horizon:g}°")
+    for f in pick:
+        if isinstance(cands[f]["wcs"], str):
+            cands[f]["wcs"] = wcs_from_header_text(cands[f]["wcs"])
+    acc = SF.SkyFill(ref_img, ref_wcs, mask)
+    names = []
+    for i, f in enumerate(pick):
+        (progress or (lambda m, x: None))(f"Himmel füllen {i + 1}/{len(pick)}", i / len(pick))
+        src = src_of(f)
+        data = solver.load_frame(src)
+        if data is None:
+            log(f"  {os.path.basename(src)}: nicht geladen – übersprungen")
+            continue
+        fm = SF.sky_mask(data)
+        st = acc.add(data, cands[f]["wcs"], fm, os.path.basename(src), horizon)
+        del data, fm
+        names.append(os.path.basename(src))
+        log(f"  {os.path.basename(src)}: deckt {st['covered']:.0%} des Vordergrunds, Helligkeit angeglichen "
+            f"(Versatz {', '.join(f'{v:g}' for v in st['offset'])})")
+    if not names:
+        log("  Kein Füllbild geladen – Spuren werden nur abgeschnitten")
+        return sky
+    img, cov, stats = acc.result()
+    log(f"  Himmel gefüllt: {stats['filled']:.0%} des Vordergrunds, {1 - stats['filled']:.0%} bleiben leer; "
+        f"Himmel im Master {stats['sky']:.0%}")
+    sky.update(image=img, coverage=cov, frames=names)
+    return sky
 
 
 def frame_wcs_map(out_dir, source_of, frames, times=None):

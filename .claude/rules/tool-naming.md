@@ -10,6 +10,7 @@ Every tool in this project gets a name made of **exactly four identical letters*
 | Lens profiles (formerly LensProfiles) | **DDDD** | **D**istortion **D**ossier & **D**ata **D**epot |
 | Control points for Hugin (formerly wcs2pto) – planned, change `review-wcs2pto-and-split` | **MMMM** | **M**osaic **M**atch **M**arker **M**aker |
 | Wide-field stacking with reference-frame solve – change `wwww-widefield-stacking` | **WWWW** | **W**idefield **W**CS **W**orkflow **W**izard |
+| Rectilinear facets from fisheye images – change `ffff-fisheye-facets` | **FFFF** | **F**isheye **F**acet **F**lattening **F**acility |
 | Start window for all tools – planned, change `aaaa-hub-launcher` | **AAAA** | **A**drian's **A**wesome **A**stro **A**pps |
 
 ## Rules

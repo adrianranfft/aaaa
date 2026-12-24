@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import os
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from aaaa_common import desktop
+if desktop.qt:
+    from aaaa_common import qt_controls as tk
+else:
+    import tkinter as tk
+if desktop.qt:
+    from aaaa_common.qt_controls import filedialog, messagebox, ttk
+else:
+    from tkinter import filedialog, messagebox, ttk
 
 from aaaa_common import i18n
 from aaaa_common.i18n import _
@@ -31,6 +38,12 @@ class WwwwWindow:
         apply_style(root)
         self.profiles = usable_profiles(store)
 
+        self._build(c)
+        self.worker = Worker(root, self.logp, siril)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def _build(self, c):
+        root = self.root
         self.v_dir = tk.StringVar(value=c.get("stack_dir", ""))
         self.v_variant = tk.StringVar(value=_(VARIANT_BY_KEY[c.get("variant", "lights")].label))
         self.v_source = tk.StringVar(value=_(dict(SOURCES)[c.get("disto_source", "solve")]))
@@ -42,8 +55,12 @@ class WwwwWindow:
         outer = ttk.Frame(root, padding=14)
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(1, weight=1)
-        ttk.Label(outer, text=TITLE, style="Title.TLabel").grid(row=0, column=0, columnspan=3, sticky="w",
+        ttk.Label(outer, text=TITLE, style="Title.TLabel").grid(row=0, column=0, columnspan=2, sticky="w",
                                                                pady=(0, 10))
+        if desktop.qt:
+            from aaaa_common.qt_language import LanguageChoice
+            self.cb_lang = LanguageChoice(i18n.LANG, self._switch_language)
+            outer.q.layout().addWidget(self.cb_lang, 0, 2, tk.Qt.AlignRight | tk.Qt.AlignTop)
         r = 1
         help_label(outer, "Stack-Ordner", "Ordner oberhalb von lights, darks, biases und flats. Ergebnis und Log "
                    "landen hier; Zwischendateien in process/ und masters/. Die Originale bleiben unverändert.",
@@ -121,9 +138,28 @@ class WwwwWindow:
         self.logp = LogPanel(outer, height=12)
         self.logp.grid(row=r, column=0, columnspan=3, sticky="nsew")
         outer.rowconfigure(r, weight=1)
-        self.worker = Worker(root, self.logp, siril)
-        root.protocol("WM_DELETE_WINDOW", self.close)
         self._update_state()
+
+    def _switch_language(self):
+        lang = self.cb_lang.key()
+        if self.worker.busy() or lang == i18n.LANG:
+            self.cb_lang.setCurrentIndex(self.cb_lang.findData(i18n.LANG))
+            return
+        settings = self.settings()
+        state = dict(stack_dir=self.v_dir.get(), variant=settings.variant, disto_source=settings.disto_source,
+                     profile=self.v_profile.get(), ref_mode=settings.ref_mode, ref_number=settings.ref_number,
+                     sip_order=settings.sip_order, include_sip=settings.include_sip)
+        log = self.logp.text.q.toPlainText()
+        self.cfg["language"] = lang
+        save_config(self.cfg)
+        i18n.set_language(lang)
+        for child in self.root.winfo_children():
+            child.destroy()
+        self._build(state)
+        self.f_focal.set(settings.focal_mm)
+        self.f_pixel.set(settings.pixel_um)
+        self.logp.text.q.setPlainText(log)
+        self.worker.logp = self.logp
 
     # ------------------------------------------------------------ helpers
     def _key(self, pairs, text):

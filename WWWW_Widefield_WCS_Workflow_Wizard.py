@@ -21,4 +21,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from aaaa_common import desktop
+    desktop.launch()
     main()

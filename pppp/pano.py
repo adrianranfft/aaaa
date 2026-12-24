@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import os
+from aaaa_common.i18n import _
 
 import numpy as np
 
@@ -94,8 +95,7 @@ def _img_line(w, h, v, y, p, r, name, abc=(0.0, 0.0, 0.0), de=(0.0, 0.0), lens=0
             f"Va1 Vb0 Vc0 Vd0 Vx0 Vy0 Vm5 n\"{name}\"")
 
 
-def build_pto(project: Project, store=None, panels=None, log=print, control_points=True):
-    """-> path of the generated .pto (900_panorama/<project>.pto)"""
+def panorama_data(project, store, panels, log, *, select_tiff=None, image_size=None):
     st = project.settings
     panels = panels or project.panels
     out_dir = project.pano_dir()
@@ -103,13 +103,17 @@ def build_pto(project: Project, store=None, panels=None, log=print, control_poin
     entries = []
     for pn in panels:
         if project.step_state(pn, "export") != "done":
-            log(f"{pn.id}: Export fehlt – nicht im Panorama")
+            log(_('{a}: Export fehlt – nicht im Panorama', a=pn.id))
             continue
         m = project.marker(pn, "export").get("params", {})
-        tif = next((f for f in m.get("files", []) if f.endswith("_stretch.tif")), None) or \
-            next((f for f in m.get("files", []) if f.endswith(".tif")), None)
+        files = m.get("files", [])
+        if select_tiff:
+            tif = select_tiff(files)
+        else:
+            tif = (next((f for f in files if f.endswith("_stretch.tif")), None)
+                   or next((f for f in files if f.endswith(".tif")), None))
         if not tif:
-            log(f"{pn.id}: kein TIFF exportiert – nicht im Panorama")
+            log(_('{a}: kein TIFF exportiert – nicht im Panorama', a=pn.id))
             continue
         entries.append(dict(panel=pn, tif=tif, fits=m.get("src")))
     sky = [e for e in entries if e["panel"].mode == "sky" and e["fits"] and not is_dummy(e["fits"])]
@@ -117,44 +121,50 @@ def build_pto(project: Project, store=None, panels=None, log=print, control_poin
         try:
             e["pose"] = wcs_pose(e["fits"])
         except Exception as ex:  # noqa: BLE001
-            log(f"{e['panel'].id}: kein WCS ({ex}) – Startposition 0/0/0")
+            log(_('{a}: kein WCS ({b}) – Startposition 0/0/0', a=e['panel'].id, b=ex))
     posed = [e for e in sky if "pose" in e]
     frame = frame_from([e["pose"]["d"] for e in posed]) if posed else None
     by_id = {e["panel"].id: e for e in entries}
 
-    lines = ["# hugin project file (erzeugt von PPPP)", "#hugin_ptoversion 2"]
-    img_lines, opt_lines, scale = [], [], None
-    for k, e in enumerate(entries):
+    scale = None
+    for e in entries:
         pn = e["panel"]
         y = p = r = 0.0
         if "pose" in e:
             y, p, r = ypr(e["pose"], frame)
             w, h, v = e["pose"]["w"], e["pose"]["h"], e["pose"]["hfov"]
             scale = scale or v / w
-            line = _img_line(w, h, v, y, p, r, os.path.relpath(e["tif"], out_dir))
+            abc, de = (0., 0., 0.), (0., 0.)
         else:
             ref = by_id.get(getattr(pn, "position_of", "") or "")
             if ref is not None and "pose" in ref:
                 y, p, r = ypr(ref["pose"], frame)
-            w, h, v, abc, de = _image_size(e["tif"]) + (60.0, (0.0, 0.0, 0.0), (0.0, 0.0))
+            w, h, v, abc, de = (image_size or _image_size)(e["tif"]) + (60.0, (0.0, 0.0, 0.0), (0.0, 0.0))
             prof = store.get(pn.profile) if (store and pn.profile) else None
+            if select_tiff:
+                if pn.mode == "sky":
+                    prof = None
+                    log(f"{pn.id}: WCS? y/p/r=0, HFOV=60°")
+                elif not ref or "pose" not in ref:
+                    log(f"{pn.id}: Position? y/p/r=0")
+                if ((prof or {}).get("model") or {}).get("projection") == "fisheye":
+                    raise ValueError(f"{pn.id}: PTGui Legacy – Fisheye")
+                if not (prof or {}).get("model"):
+                    log(f"{pn.id}: HFOV=60°, a=b=c=d=e=0")
             if prof and (prof.get("model") or {}).get("projection") == "fisheye":
-                log(f"{pn.id}: Fisheye-Profil – keine Hugin-Objektivparameter (Fisheye in Hugin folgt mit Stufe 2)")
+                log(_('{a}: Fisheye-Profil – keine Hugin-Objektivparameter (Fisheye in Hugin folgt mit Stufe 2)', a=pn.id))
             elif prof and prof.get("model"):
                 from aaaa_common.lensmodel import LensModel, hugin_params
                 hp = hugin_params(LensModel(**{k2: v2 for k2, v2 in prof["model"].items()
                                                if k2 in LensModel.__dataclass_fields__}))
                 v, abc, de = hp["v"], (hp["a"], hp["b"], hp["c"]), (hp["shift_x"], -hp["shift_y_fits"])
-            elif pn.mode == "foreground":
-                log(f"{pn.id}: kein Profil – Objektivparameter in Hugin optimieren")
-            line = _img_line(w, h, v, y, p, r, os.path.relpath(e["tif"], out_dir), abc, de)
-        img_lines.append(line)
-        if k > 0:
-            opt_lines.append(f"v y{k} p{k} r{k}")
+            elif pn.mode == "foreground" and not select_tiff:
+                log(_('{a}: kein Profil – Objektivparameter in Hugin optimieren', a=pn.id))
+        e.update(w=w, h=h, v=v, yaw=y, pitch=p, roll=r, abc=abc, de=de)
         log(f"{pn.id}: yaw {y:+.1f}°, pitch {p:+.1f}°, roll {r:+.1f}°"
-            + ("" if "pose" in e else " (Vordergrund)"))
-    if not img_lines:
-        raise RuntimeError("Keine exportierten Panels für das Panorama gefunden.")
+            + ("" if "pose" in e else _(" (Vordergrund)")))
+    if not entries:
+        raise RuntimeError(_('Keine exportierten Panels für das Panorama gefunden.'))
     pano_v = 360.0
     if scale:
         yaws = [ypr(e["pose"], frame)[0] for e in posed]
@@ -163,13 +173,24 @@ def build_pto(project: Project, store=None, panels=None, log=print, control_poin
     pw = int(min(40000, pano_v / (scale or 0.01)))
     ph = int(pw * min(180.0, pano_v) / pano_v / 1.5)
     proj = {"equirect": 2, "cylinder": 1, "stereographic": 10}.get(st.pano_projection, 2)
+    return entries, posed, (pw, ph, pano_v, proj)
+
+
+def build_pto(project: Project, store=None, panels=None, log=print, control_points=True):
+    """-> path of the generated .pto (900_panorama/<project>.pto)"""
+    entries, posed, (pw, ph, pano_v, proj) = panorama_data(project, store, panels, log)
+    out_dir = project.pano_dir()
+    lines = ["# hugin project file (erzeugt von PPPP)", "#hugin_ptoversion 2"]
+    img_lines = [_img_line(e["w"], e["h"], e["v"], e["yaw"], e["pitch"], e["roll"],
+                           os.path.relpath(e["tif"], out_dir), e["abc"], e["de"]) for e in entries]
+    opt_lines = [f"v y{k} p{k} r{k}" for k in range(1, len(entries))]
     lines += [f"p f{proj} w{pw} h{ph} v{pano_v:.3f} E0 R0 n\"TIFF_m c:LZW r:CROP\"", "m i0", ""]
     lines += ["# image lines"] + img_lines + ["", "# specify variables that should be optimized"]
     lines += opt_lines + ["v", "", "# control points"]
     pto = os.path.join(out_dir, f"{_safe(project.name)}.pto")
     with open(pto, "w", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
-    log(f"Hugin-Projekt: {pto}")
+    log(_('Hugin-Projekt: {a}', a=pto))
     if control_points and len(posed) >= 2:
         pto = add_control_points(project, pto, posed, log)
     return pto
@@ -193,7 +214,7 @@ def add_control_points(project, pto, posed, log):
                 Image.fromarray((full * 255).astype(np.uint8)).save(
                     os.path.splitext(e["tif"])[0] + "_mask.png")
             except Exception as ex:  # noqa: BLE001
-                log(f"  Maske nicht geschrieben: {ex}")
+                log(_('  Maske nicht geschrieben: {a}', a=ex))
     p = dict(radius=st.pano_radius, points=st.pano_points, min_sep=st.pano_min_sep, preview=st.pano_preview,
              replace=True)
     if not st.pano_auto_stars:
@@ -213,10 +234,10 @@ def add_control_points(project, pto, posed, log):
             return list(self)
     try:
         out, cps = W.run(pto, None, out, p, _Log())
-        log(f"{len(cps)} Kontrollpunkte -> {out}")
+        log(_('{a} Kontrollpunkte -> {b}', a=len(cps), b=out))
         return out
     except RuntimeError as ex:
-        log(f"Kontrollpunkte: {ex}")
+        log(_('Kontrollpunkte: {a}', a=ex))
         return pto
     finally:
         W.find_fits = orig

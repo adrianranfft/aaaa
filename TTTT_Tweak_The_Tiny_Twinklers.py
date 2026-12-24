@@ -12,7 +12,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from tttt.star_beautifier import main  # noqa: E402
-
 if __name__ == "__main__":
+    from aaaa_common import desktop
+    desktop.launch()
+    from tttt.star_beautifier import main
     main()

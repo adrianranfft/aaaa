@@ -1,14 +1,16 @@
 # AAAA – Adrian's Awesome Astro Apps
 
-Python tools for Siril ≥ 1.4 with a tkinter UI (German/English): **PPPP** (Pano Panel Pre-Processor, formerly WFPPPP), **SSSS** (Shooting Star Streak Scanner, meteors), the star tool **TTTT** (Tweak The Tiny Twinklers, formerly StarBeautifier) and the lens profile tool **DDDD** (Distortion Dossier & Data Depot, formerly LensProfiles). Code is currently still in `wfpppp/`; the restructuring is planned in the change `rename-tools-pppp-ssss`. Tests: `tests/`.
+Python tools for Siril 1.4 or newer with bilingual PySide6 interfaces. Tools: PPPP, SSSS, TTTT, DDDD, WWWW and FFFF. Shared modules: `aaaa_common/`. Tests: `tests/`.
 
-## Project rules (`.Codex/rules/`)
+## Project rules (`.agents/rules/`)
 
-Project guidelines live as one file per topic in `.Codex/rules/` (index: `.Codex/rules/README.md`). Read the relevant rule before working on its topic. When a new guideline is agreed, add it there as its own file, list it in the index and in the table below.
+Read the relevant rule before working on its topic. Add new guidelines to `.agents/rules/`, its README and the table below.
 
 | Rule file | Topic |
 |---|---|
-| `.Codex/rules/tool-naming.md` | Every tool name consists of **four identical letters** (PPPP, SSSS, ...), one letter per tool, four-word expansion |
+| `.claude/rules/tool-naming.md` | Every tool name consists of **four identical letters** (PPPP, SSSS, ...), one letter per tool, four-word expansion |
+| `.agents/rules/pyside6.md` | Always use PySide6 for desktop interfaces. |
+| `.agents/rules/language-selector.md` | Keep the language selector in the upper-right corner of every main window. |
 
 ## OpenSpec is mandatory
 

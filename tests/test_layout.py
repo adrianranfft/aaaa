@@ -5,14 +5,16 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-TOOL_FOLDERS = ["pppp", "ssss", "dddd", "tttt", "wwww"]
+TOOL_FOLDERS = ["pppp", "ssss", "dddd", "tttt", "wwww", "ffff"]
 SHARED = "aaaa_common"
 # tool name (display case) -> launcher in the project root
 LAUNCHERS = {"PPPP": "PPPP_Pano_Panel_Pre_Processor.py", "SSSS": "SSSS_Shooting_Star_Streak_Scanner.py",
              "TTTT": "TTTT_Tweak_The_Tiny_Twinklers.py", "DDDD": "DDDD_Distortion_Dossier_Data_Depot.py",
-             "WWWW": "WWWW_Widefield_WCS_Workflow_Wizard.py"}
-# the only cross-tool imports that are allowed: PPPP opens the SSSS and the lens profile window
-ALLOWED_CROSS = {("pppp", "dddd.app_dddd")}
+             "WWWW": "WWWW_Widefield_WCS_Workflow_Wizard.py", "FFFF": "FFFF_Fisheye_Facet_Flattening_Facility.py"}
+# the only cross-tool imports that are allowed: PPPP opens the lens profile window; SSSS uses the FFFF core for
+# the facets of the meteor master (change ffff-fisheye-facets, D1)
+ALLOWED_CROSS = {("pppp", "dddd.app_dddd"), ("ssss", "ffff.geometry"), ("ssss", "ffff.mapping"),
+                 ("ssss", "ffff.layout")}
 PACKAGES = TOOL_FOLDERS + [SHARED]
 
 

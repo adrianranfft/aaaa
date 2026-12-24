@@ -1,0 +1,78 @@
+{
+  "id": "nikon-z7-2__ttartisan__ohne",
+  "camera": "nikon-z7-2",
+  "lens": "ttartisan",
+  "filter": "ohne",
+  "width": 8288,
+  "height": 5520,
+  "created": "2026-12-22 19:13",
+  "model": {
+    "width": 8288,
+    "height": 5520,
+    "f": 3317.1176026479593,
+    "cx": 4102.039110383068,
+    "cy": 2808.4802487903426,
+    "k1": 0.18858184296446828,
+    "k2": -0.1768575762730308,
+    "k3": 0.04389443522850526,
+    "p1": 0.0,
+    "p2": 0.0,
+    "parity": -1,
+    "projection": "fisheye"
+  },
+  "quality": {
+    "rms_px": 1.2907,
+    "max_px": 3.21,
+    "stars": 238,
+    "coverage_cells": "5/24",
+    "coverage": [
+      [
+        6,
+        1,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        44,
+        37,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        80,
+        62,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        2,
+        2,
+        1,
+        0
+      ]
+    ],
+    "coverage_ok": false,
+    "edge_correction_px": 184.87,
+    "projection": "fisheye",
+    "per_frame": [
+      {
+        "name": "DSC_3349.fit",
+        "stars": 238,
+        "rms_px": 1.291
+      }
+    ]
+  },
+  "sources": [
+    "DSC_3349.NEF"
+  ],
+  "note": "",
+  "format": 1
+}

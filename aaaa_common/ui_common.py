@@ -7,8 +7,15 @@ import os
 import queue
 import threading
 import traceback
-import tkinter as tk
-from tkinter import ttk
+from aaaa_common import desktop
+if desktop.qt:
+    from aaaa_common import qt_controls as tk
+else:
+    import tkinter as tk
+if desktop.qt:
+    from aaaa_common.qt_controls import ttk
+else:
+    from tkinter import ttk
 
 from aaaa_common.i18n import _, tr
 
@@ -80,6 +87,8 @@ def save_config(cfg):
 # =============================================================================
 
 def apply_style(root):
+    if desktop.qt:
+        return
     root.configure(bg=BG)
     st = ttk.Style(root)
     try:
@@ -137,6 +146,9 @@ def apply_style(root):
 class Tooltip:
     def __init__(self, widget, text, delay=450, width=380):
         self.w, self.text, self.delay, self.width = widget, text, delay, width
+        if desktop.qt:
+            widget.q.setToolTip(tr(text))
+            return
         self.tip = None
         self.job = None
         widget.bind("<Enter>", self._schedule, add="+")
@@ -178,6 +190,11 @@ def tip(widget, text):
 def help_label(parent, text, tooltip, **grid):
     """Label with help (dotted underline as in the mock-up)."""
     lab = ttk.Label(parent, text=text, cursor="question_arrow")
+    if desktop.qt:
+        lab.q.setToolTip(tr(tooltip))
+        if grid:
+            lab.grid(**grid)
+        return lab
     try:
         import tkinter.font as tkfont
         f = tkfont.nametofont("TkDefaultFont").copy()
@@ -358,7 +375,7 @@ class Worker:
                     self.q.put(("log", _("Abgebrochen.")))
                     self.q.put(("done", (False, None)))
                 else:
-                    self.q.put(("log", f"FEHLER: {e}"))
+                    self.q.put(("log", _("FEHLER: {error}", error=e)))
                     self.q.put(("log", traceback.format_exc().strip().splitlines()[-1]))
                     self.q.put(("done", (False, e)))
         self.thread = threading.Thread(target=run, daemon=True)

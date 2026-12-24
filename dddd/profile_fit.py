@@ -182,7 +182,7 @@ def frames_from_fits(paths, max_stars=4000, log=print):
 
 def measure_profile(paths, maglim=7.5, cache_dir=None, terms="k1k2k3", tangential=False, log=print,
                     projection="rectilinear"):
-    """Complete measurement from solved FITS (Hipparcos via VizieR, cached)."""
+    """Complete measurement from solved FITS (local Hipparcos catalogue after initial download)."""
     from aaaa_common.stars import query_hipparcos
     frames = frames_from_fits(paths, log=log)
     if not frames:

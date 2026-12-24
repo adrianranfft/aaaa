@@ -20,7 +20,11 @@ def main():
     from aaaa_common.ui_common import load_config as _cfg
     i18n.set_language(_cfg().get("language") or i18n.detect_language())
     i18n.install()
-    import tkinter as tk
+    from aaaa_common import desktop
+    if desktop.qt:
+        from aaaa_common import qt_controls as tk
+    else:
+        import tkinter as tk
     from ssss.app_ssss import MeteorWindow
     siril, msg = connect_siril()
     root = tk.Tk()
@@ -30,4 +34,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from aaaa_common import desktop
+    desktop.launch()
     main()

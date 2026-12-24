@@ -113,14 +113,35 @@ def strictness(d):
 def master_settings(d):
     """Shower filter and last registered master of a project (change ssss-workflow-steps).
     Older projects: filter off, no last master, automatic name.
-    Format "both" (FIT + TIF) and TIF depth 16 when missing.
-    -> dict(filter=bool, last=file name or None, name=user master name or "", format, depth)"""
+    Format "both" (FIT + TIF) and TIF depth 16 when missing. Foreground mode (change ssss-sky-fill): "keep",
+    6 fill frames and 5° horizon distance when missing or invalid. Content and TIF stretch (change
+    ssss-meteor-only-master): "composite" and "linear" when missing or invalid.
+    -> dict(filter=bool, last=file name or None, name=user master name or "", format, depth, foreground,
+    fill_frames, horizon_deg, content, stretch)"""
     m = d.get("master") or {}
     last = m.get("last") or None
     fmt = m.get("format") if m.get("format") in ("both", "fit", "tif") else "both"
     depth = m.get("depth") if m.get("depth") in (16, 32) else 16
+    fg = m.get("foreground") if m.get("foreground") in ("keep", "clip", "fill") else "keep"
+    content = m.get("content") if m.get("content") in ("composite", "meteors", "both") else "composite"
+    stretch = m.get("stretch") if m.get("stretch") in ("linear", "asinh") else "linear"
+    nf = m.get("fill_frames")
+    nf = nf if isinstance(nf, int) and not isinstance(nf, bool) and 2 <= nf <= 12 else 6
+    hz = m.get("horizon_deg")
+    hz = float(hz) if isinstance(hz, (int, float)) and not isinstance(hz, bool) and 0 <= hz <= 45 else 5.0
     return dict(filter=bool(m.get("filter", False)), last=os.path.basename(last) if last else None,
-                name=str(m.get("name") or ""), format=fmt, depth=depth)
+                name=str(m.get("name") or ""), format=fmt, depth=depth, foreground=fg, fill_frames=nf,
+                horizon_deg=hz, content=content, stretch=stretch)
+
+
+def facet_settings(d):
+    """Facet options (change ffff-fisheye-facets): split of the master off, 24 mm, no layout, solve off when
+    missing or invalid. -> dict(master, focal_mm, layout, solve)"""
+    f = d.get("facets") or {}
+    mm = f.get("focal_mm")
+    mm = float(mm) if isinstance(mm, (int, float)) and not isinstance(mm, bool) and 4 <= mm <= 400 else 24.0
+    lay = f.get("layout") if isinstance(f.get("layout"), str) and f.get("layout") else None
+    return dict(master=bool(f.get("master", False)), focal_mm=mm, layout=lay, solve=bool(f.get("solve", False)))
 
 
 def step(d, n_steps=5):

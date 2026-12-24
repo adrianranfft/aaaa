@@ -137,6 +137,19 @@ def test_strictness_stored_and_old_project_normal(tmp_path):
     assert SP.strictness(dict(strictness="unbekannt")) == "normal"
 
 
+def test_master_content_and_stretch_stored(tmp_path):
+    """Change ssss-meteor-only-master: master.content and master.stretch; older or invalid -> defaults."""
+    folder = str(tmp_path / "Geminiden")
+    data = _project(folder)
+    data["master"].update(content="both", stretch="asinh")
+    ms = SP.master_settings(SP.load(SP.save(SP.project_path(folder), data)))
+    assert (ms["content"], ms["stretch"]) == ("both", "asinh")
+    old = SP.master_settings(SP.load(SP.save(SP.project_path(folder), _project(folder))))
+    assert (old["content"], old["stretch"]) == ("composite", "linear")
+    bad = SP.master_settings(dict(master=dict(content="Nur Sternschnuppen (schwarz)", stretch=True)))
+    assert (bad["content"], bad["stretch"]) == ("composite", "linear")
+
+
 def test_master_filter_last_and_step_stored(tmp_path):
     """Change ssss-workflow-steps: master.filter, master.last, step; older projects get defaults."""
     folder = str(tmp_path / "Geminiden")
@@ -144,10 +157,12 @@ def test_master_filter_last_and_step_stored(tmp_path):
     data["master"].update(filter=True, last="Geminiden_meteor_master_registriert_Geminiden.fit")
     data["step"] = 4
     d = SP.load(SP.save(SP.project_path(folder), data))
-    assert SP.master_settings(d) == dict(filter=True, last="Geminiden_meteor_master_registriert_Geminiden.fit", name="", format="both", depth=16)
+    assert SP.master_settings(d) == dict(filter=True, last="Geminiden_meteor_master_registriert_Geminiden.fit", name="", format="both", depth=16, foreground="keep", fill_frames=6, horizon_deg=5.0, content="composite", stretch="linear")
     assert SP.step(d) == 4 and d["version"] == SP.VERSION
     old = SP.load(SP.save(SP.project_path(folder), _project(folder)))
-    assert SP.master_settings(old) == dict(filter=False, last=None, name="", format="both", depth=16)
+    assert SP.master_settings(old) == dict(filter=False, last=None, name="", format="both", depth=16,
+                                          foreground="keep", fill_frames=6, horizon_deg=5.0, content="composite",
+                                          stretch="linear")
     data["master"].update(format="tif", depth=32)
     ms = SP.master_settings(SP.load(SP.save(SP.project_path(folder), data)))
     assert (ms["format"], ms["depth"]) == ("tif", 32)
@@ -157,3 +172,9 @@ def test_master_filter_last_and_step_stored(tmp_path):
     assert SP.master_settings(SP.load(SP.save(SP.project_path(folder), data)))["name"] == "Geminiden 2026"
     assert SP.step(old) is None
     assert SP.step(dict(step=7)) is None and SP.step(dict(step=True)) is None
+
+
+def test_radiant_default_and_saved_tolerance():
+    assert M.Params().radiant_tol == 5.0
+    assert SP.from_fields(M.Params, {}).radiant_tol == 5.0
+    assert SP.from_fields(M.Params, {"radiant_tol": 2.0}).radiant_tol == 2.0

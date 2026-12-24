@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import shutil
 import time
 from dataclasses import dataclass, field, asdict
@@ -120,6 +121,36 @@ class BgParams:
 DEFAULT_BG = "Standard (mild)"
 
 
+def inspect_master(path):
+    """Check primary image shape and celestial mapping without loading pixels."""
+    from astropy.io import fits
+    from astropy.wcs import NoConvergence, WCS
+    import numpy as np
+
+    with fits.open(path, lazy_load_hdus=True) as hdus:
+        image = hdus[0]
+        shape = image.shape
+        if not (len(shape) == 2 or (len(shape) == 3 and shape[0] in (1, 3))) or min(shape) < 1:
+            raise ValueError("FITS")
+        info = image.fileinfo()
+        if os.path.getsize(path) < info["datLoc"] + info["datSpan"]:
+            raise ValueError("FITS")
+        header = image.header
+        if not all(key in header for key in ("CRPIX1", "CRPIX2", "CRVAL1", "CRVAL2")):
+            return False
+        if not (all(key in header for key in ("CDELT1", "CDELT2")) or
+                all(any(f"CD{i}_{j}" in header for j in (1, 2)) for i in (1, 2))):
+            return False
+        try:
+            wcs = WCS(header, naxis=2, fix=False)
+            center = np.array([shape[-1], shape[-2]]) / 2
+            world = wcs.all_pix2world([center], 0)
+            return bool(wcs.is_celestial and np.isfinite(world).all() and
+                        np.allclose(wcs.all_world2pix(world, 0), [center], atol=0.01, rtol=0))
+        except (ValueError, RuntimeError, TypeError, NoConvergence):
+            return False
+
+
 @dataclass
 class Panel:
     id: str                      # P01 …
@@ -146,6 +177,9 @@ class Panel:
     position_of: str = ""        # foreground: sky panel at the same camera position (Hugin start position)
     step_dirs: dict = field(default_factory=dict)   # step ID -> folder name (stored when created)
 
+    master_path: str = ""
+    master_wcs: bool = False
+
     @classmethod
     def from_dict(cls, d):
         d = dict(d)
@@ -159,15 +193,18 @@ class Panel:
     def steps(self):
         """Step IDs that apply to this panel (fixed order)."""
         sky = self.mode == "sky"
-        out = ["convert", "calibrate"]
-        if sky:
-            out.append("register")
-        out.append("stack")
-        if sky and self.solve:
-            out.append("solve")
+        out = []
+        if not self.master_path:
+            out.extend(["convert", "calibrate"])
+            if sky:
+                out.append("register")
+            out.append("stack")
+        if sky and (self.solve or self.master_wcs):
+            if not self.master_wcs:
+                out.append("solve")
             if self.background:
                 out.append("background")
-        if self.color_mode == "spcc" and (not sky or self.solve):
+        if self.color_mode == "spcc" and (not sky or self.solve or self.master_wcs):
             out.append("color")          # sky: SPCC; foreground: take over the factors
         out.append("export")
         if self.stars and sky:
@@ -298,6 +335,12 @@ class Project:
         self.panels.append(p)
         return p
 
+    def add_master(self, path):
+        path = Path(path).resolve()
+        solved = inspect_master(path)
+        return self.add_panel(path.stem, master_path=str(path), master_wcs=solved,
+                              solve=not solved, control_solve=False)
+
     def panel(self, pid):
         return next((p for p in self.panels if p.id == pid), None)
 
@@ -381,22 +424,41 @@ class Project:
         chain = STEP_IDS
         return chain[chain.index(sid):]
 
+    def _protect_masters(self, directory):
+        for source in self.panels:
+            if source.master_path and Path(source.master_path).resolve().is_relative_to(Path(directory).resolve()):
+                raise ValueError(f"{source.id}: FITS-Master in {directory}")
+
+    @staticmethod
+    def _remove_step_dir(directory):
+        try:
+            shutil.rmtree(directory)
+        except PermissionError as exc:
+            # Another process can keep the empty folder open on Windows.
+            root = Path(directory)
+            if (getattr(exc, "winerror", None) != 32 or not exc.filename
+                    or Path(exc.filename) != root or root.is_symlink()
+                    or any(root.iterdir())):
+                raise
+
     def invalidate_from(self, panel, sid):
         """Discard this and all later steps completely."""
         for s in self.later_steps(panel, sid):
             d = self.step_dir(panel, s)
+            self._protect_masters(d)
             if os.path.isdir(d):
-                shutil.rmtree(d)
+                self._remove_step_dir(d)
 
     def delete_intermediate(self, panel, sid):
         """Delete the data of an intermediate step, keep the marker as 'deleted'."""
         d = self.step_dir(panel, sid)
         if not os.path.isdir(d):
             return 0
+        self._protect_masters(d)
         freed = dir_size(d)
         info = self.marker(panel, sid)
-        shutil.rmtree(d)
-        os.makedirs(d)
+        self._remove_step_dir(d)
+        os.makedirs(d, exist_ok=True)
         info["deleted"] = True
         with open(os.path.join(d, ".done.json"), "w", encoding="utf-8") as fh:
             json.dump(info, fh, indent=2)
@@ -452,54 +514,60 @@ class Project:
         """Sky panel whose SPCC factors a foreground panel takes over."""
         if panel.color_from:
             return self.panel(panel.color_from)
-        cands = [p for p in self.panels if p.mode == "sky" and p.color_mode == "spcc" and p.solve
+        cands = [p for p in self.panels if p.mode == "sky" and p.color_mode == "spcc" and (p.solve or p.master_wcs)
                  and p.filter == panel.filter and _camera(p.profile) == _camera(panel.profile or p.profile)]
         return cands[0] if cands else None
 
     # ------------------------------------------------------------ check
     def validate(self, profile_store=None):
         """-> list (level, panel_id, text); level is 'fehler' (error) | 'warnung' (warning)."""
+        from aaaa_common.i18n import _
         issues = []
         ids = set()
         for p in self.panels:
             if p.id in ids:
-                issues.append(("fehler", p.id, "doppelte Panel-ID"))
+                issues.append(("fehler", p.id, _('doppelte Panel-ID')))
             ids.add(p.id)
-            if not p.folders:
-                issues.append(("fehler", p.id, "kein Ordner mit Lights"))
+            if p.master_path:
+                try:
+                    if p.folders or p.mode != "sky" or inspect_master(p.master_path) != p.master_wcs:
+                        raise ValueError
+                except (OSError, ValueError, TypeError, IndexError):
+                    issues.append(("fehler", p.id, _("FITS-Master fehlt oder ist ungültig. Bitte neu importieren.")))
+            elif not p.folders:
+                issues.append(("fehler", p.id, _('kein Ordner mit Lights')))
             kinds = set()
             for f in p.folders:
                 if not os.path.isdir(f.path):
-                    issues.append(("fehler", p.id, f"Ordner fehlt: {f.path}"))
+                    issues.append(("fehler", p.id, _('Ordner fehlt: {value}', value=f.path)))
                     continue
                 k = input_kind(f.path)
                 kinds.add(k)
                 if k == "leer":
-                    issues.append(("fehler", p.id, f"keine Bilder in {f.path}"))
+                    issues.append(("fehler", p.id, _('keine Bilder in {value}', value=f.path)))
                 if f.calib and not self.calib(f.calib):
-                    issues.append(("fehler", p.id, f"Kalibriersatz unbekannt: {f.calib}"))
+                    issues.append(("fehler", p.id, _('Kalibriersatz unbekannt: {value}', value=f.calib)))
                 if k == "tiff" and f.calib and not p.tiff_linear:
-                    issues.append(("warnung", p.id, "Kalibrierung auf entwickelten TIFFs wird übersprungen"))
+                    issues.append(("warnung", p.id, _('Kalibrierung auf entwickelten TIFFs wird übersprungen')))
             kinds.discard("leer")
             if len(kinds) > 1:
-                issues.append(("fehler", p.id, "NEF und TIFF in einem Panel gemischt"))
-            if p.mode == "sky" and not p.profile:
-                issues.append(("fehler", p.id, "kein Objektivprofil gewählt"))
+                issues.append(("fehler", p.id, _('NEF und TIFF in einem Panel gemischt')))
+            if p.mode == "sky" and not p.profile and not p.master_path:
+                issues.append(("fehler", p.id, _('kein Objektivprofil gewählt')))
             if p.channel != "rgb" and "tiff" in kinds and not p.tiff_linear:
-                issues.append(("warnung", p.id, "Rotkanal aus entwickeltem TIFF (Weißabgleich, Gamma)"))
+                issues.append(("warnung", p.id, _('Rotkanal aus entwickeltem TIFF (Weißabgleich, Gamma)')))
             if profile_store and p.profile:
                 prof = profile_store.get(p.profile)
                 if prof is None:
-                    issues.append(("fehler", p.id, f"Profil nicht gefunden: {p.profile}"))
+                    issues.append(("fehler", p.id, _('Profil nicht gefunden: {value}', value=p.profile)))
             if p.mode == "foreground" and "color" in p.steps() and self.color_source(p) is None:
-                issues.append(("warnung", p.id, "kein passendes Himmel-Panel für die Farbfaktoren – "
-                                                "Farbe wird übersprungen"))
+                issues.append(("warnung", p.id, _('kein passendes Himmel-Panel für die Farbfaktoren – Farbe wird übersprungen')))
             if p.bg_set not in self.bg_sets:
-                issues.append(("warnung", p.id, f"Hintergrund-Satz „{p.bg_set}“ fehlt – Standard wird verwendet"))
+                issues.append(("warnung", p.id, _('Hintergrund-Satz „{value}“ fehlt – Standard wird verwendet', value=p.bg_set)))
             if self.settings.drizzle and "tiff" in kinds:
-                issues.append(("warnung", p.id, "Drizzle braucht RAW-Daten (CFA) – bei TIFF ohne Drizzle"))
+                issues.append(("warnung", p.id, _('Drizzle braucht RAW-Daten (CFA) – bei TIFF ohne Drizzle')))
             if self.settings.ref_mode == "manual" and p.mode == "sky" and p.ref_manual <= 0:
-                issues.append(("warnung", p.id, "kein manuelles Referenzbild – mittleres Bild wird verwendet"))
+                issues.append(("warnung", p.id, _('kein manuelles Referenzbild – mittleres Bild wird verwendet')))
         return issues
 
 
@@ -612,9 +680,10 @@ def migrate_project(root_or_file, log=print):
         return None
     backup = p + f".v{ver}.bak"
     shutil.copy2(p, backup)
-    log(f"Sicherung: {backup}")
+    from aaaa_common.i18n import _
+    log(_("Sicherung: {path}", path=backup))
     while ver < SCHEMA_VERSION:
-        log(f"Migration Schema {ver} -> {ver + 1}")
+        log(_("Migration Schema {old} -> {new}", old=ver, new=ver + 1))
         d = MIGRATIONS[ver](d, root, log)
         ver = schema_of(d)
     with open(p, "w", encoding="utf-8") as fh:

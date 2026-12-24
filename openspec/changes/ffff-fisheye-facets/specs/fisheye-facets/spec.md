@@ -31,7 +31,39 @@ FFFF SHALL compute, for each facet pixel, the source position in the fisheye by 
 - **THEN** its value is 0 and its mask value is 0; it never holds NaN
 
 ### Requirement: Layout, preview and coverage
-FFFF SHALL save a layout (lens model reference, facet defaults, list of facets) as JSON, separately from the lens profile. The preview SHALL draw each facet's real border, computed with the same mapping, onto a representative fisheye image. It SHALL show the facet ids and centres, and it SHALL show coverage (share of the valid fisheye with 0, 1 or 2+ facets). A 5-facet start layout (centre, left, right, up, down) SHALL be offered as a starting point only.
+FFFF SHALL save a layout (lens model reference, facet defaults, list of facets) as JSON, separately from the lens profile. The preview SHALL draw each facet's real border, computed with the same mapping, onto a representative fisheye image. It SHALL show the facet ids and centres, and it SHALL show coverage (share of the valid fisheye with 0, 1 or 2+ facets).
+
+The layout SHALL start from a grid from a full-frame-equivalent focal length (default 24 mm): as soon as an image or folder is chosen, FFFF SHALL create the grid from the first image and compute the preview, without a button press. It SHALL create the grid again when the image, the lens model or the focal length changes, as long as the user has not edited, loaded or otherwise replaced the grid by hand; a hand-made layout SHALL be kept. There SHALL be no fixed start layout; before an image is chosen the facet list is empty. After the regular grid, FFFF SHALL fill the remaining gaps of the valid area (or of the sky mask, when one is given) automatically with extra facets of the same size, each aimed at the centre of the largest uncovered region, until less than 1 % of the valid area is uncovered, no extra facet adds at least 0.5 % of it, or 12 extra facets are placed. The same gap fill SHALL be available for any layout through a button.
+
+The facet list and the preview SHALL be linked: selecting a facet in the list SHALL highlight its border in the preview, and clicking into the preview SHALL select a facet that contains the clicked point in the list (the one whose centre is nearest; clicking the same spot again moves to the next facet there). The preview SHALL be computed automatically and recomputed after every change of image, lens model or layout, so that it never shows coverage of an earlier layout.
+
+#### Scenario: Corners of a wide fisheye
+- **WHEN** the 24 mm grid of a fisheye leaves the image corners without a facet
+- **THEN** extra facets are added over the corners, the share of the valid area without a facet is below 1 % or no further facet would cover at least 0.5 %, and the log names the number of extra facets
+
+#### Scenario: Grid without gaps
+- **WHEN** the regular grid already covers the valid area
+- **THEN** no extra facet is added
+
+#### Scenario: Selection in the list
+- **WHEN** the user selects a facet in the list while a preview is shown
+- **THEN** that facet's border is drawn highlighted in the preview and every other border stays as it was
+
+#### Scenario: Image chosen
+- **WHEN** the user chooses an image or a folder and has not touched the layout
+- **THEN** FFFF creates the grid for the chosen focal length with gaps filled, fills the facet list and shows the preview with coverage, without a further button press
+
+#### Scenario: Hand-made layout kept
+- **WHEN** the user has loaded or edited a layout and then chooses another image or focal length
+- **THEN** the layout is kept and only the preview is recomputed for it
+
+#### Scenario: Layout replaced after a preview
+- **WHEN** a preview is shown and the user edits a facet, removes one or loads a layout
+- **THEN** the preview and the coverage line show the new layout, not the earlier one
+
+#### Scenario: Click into the preview
+- **WHEN** the user clicks a point of the preview that lies in two facets
+- **THEN** the facet with the nearer centre is selected in the list and its fields are filled; a second click on the same point selects the other facet
 
 #### Scenario: Preview matches export
 - **WHEN** the preview border of a facet is compared with the edge of its exported validity mask

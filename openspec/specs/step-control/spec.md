@@ -52,3 +52,21 @@ Sky panels SHALL run before foreground panels so color factors exist.
 - **WHEN** "all panels" is run
 - **THEN** every sky panel completes before the first foreground panel starts
 
+### Requirement: Safe pipeline cleanup on restart
+PPPP SHALL move Siril to the project root before pipeline invalidation of existing step folders or automatic intermediate removal.
+#### Scenario: Retry after registration failure
+- **WHEN** conversion restarts with Siril in the calibration folder
+- **THEN** Siril leaves that folder before deletion starts
+#### Scenario: Directory change fails
+- **WHEN** Siril rejects the directory change
+- **THEN** the pipeline aborts before removing the folders
+
+### Requirement: Locked empty step folders
+PPPP SHALL tolerate Windows sharing error 32 only for removal of a verified empty step root during invalidation or intermediate cleanup.
+#### Scenario: Locked root
+- **WHEN** Windows blocks deletion of the empty step folder
+- **THEN** PPPP reuses it and retains the normal marker semantics
+#### Scenario: Locked content
+- **WHEN** a file or subdirectory cannot be removed
+- **THEN** cleanup fails and reports the error
+

@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import os
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from aaaa_common import desktop
+if desktop.qt:
+    from aaaa_common import qt_controls as tk
+else:
+    import tkinter as tk
+if desktop.qt:
+    from aaaa_common.qt_controls import ttk, filedialog, messagebox
+else:
+    from tkinter import ttk, filedialog, messagebox
 
 from aaaa_common import ui_common as U
 from pppp import autoimport as A
@@ -144,6 +151,7 @@ class ImportDialog:
                 px = cam.pixel_um if cam and cam.pixel_um else None
                 res = A.quick_solve(g, lambda p: solve_center(r, p, f0.focal_mm or None, px), w.log)
                 w.log(f"  {g.name}: " + (f"RA {res[0]:.1f}°, Dec {res[1]:+.1f}°" if res else _("nicht gelöst")))
+            A.match_overlays(self.groups)
             A.unique_names(self.groups)
             return True
         self.app.worker.start(job, on_done=lambda ok, _r: self._fill(), title="Gruppen lösen …")
